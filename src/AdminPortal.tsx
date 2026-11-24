@@ -4,6 +4,8 @@ import AdminClients from "./AdminClients"
 
 import AdminLogistics from "./AdminLogistics"
 
+import AdminServiceStock from "./AdminServiceStock"
+
 import {
   adminLogin,
   adminLogout,
@@ -52,19 +54,62 @@ import {
   type ApiTestimonial,
   type AdminCategory,
   type AdminReview,
+  type ServicePlanning,
   type ClientSession,
   type SiteSettings,
   defaultSiteSettings,
   SESSION_EXPIRED_EVENT,
 } from "./lib/api"
 
-type AdminTab = "resumen" | "solicitudes" | "clientes" | "proyectos" | "agenda" | "pagos" | "logistica" | "catalogos" | "configuracion"
+type AdminTab = "resumen" | "solicitudes" | "clientes" | "proyectos" | "agenda" | "pagos" | "logistica" | "stock-servicios" | "catalogos" | "configuracion"
 
 type CatalogItem = ApiService | ApiPortfolioProject | ApiTestimonial & {
   id: number
 }
 
 type CatalogDraft = Record<string, string | boolean>
+
+type ServiceFilterDraft = {
+  category: string
+  priority: string
+  standardization: string
+  availability: string
+}
+
+const servicePriorityLabels: Record<NonNullable<ServicePlanning["prioridad"]>, string> = {
+  alta: "Alta",
+  media: "Media",
+  baja: "Baja",
+}
+
+const serviceStandardizationLabels: Record<
+  NonNullable<ServicePlanning["estandarizacion"]>,
+  string
+> = {
+  plantilla: "Base lista",
+  a_medida: "A medida",
+}
+
+const serviceAvailabilityLabels: Record<
+  NonNullable<ServicePlanning["estado_preparacion"]>,
+  string
+> = {
+  disponible: "Disponible",
+  en_preparacion: "En preparación",
+  pausado: "Pausado",
+}
+
+const isServiceCatalogItem = (item: CatalogItem): item is ApiService =>
+  "precio_desde" in item
+
+const matchesServiceFilter = (
+  selected: string,
+  value: string | number | null | undefined,
+): boolean => {
+  if (!selected) return true
+  if (selected === "none") return value == null || value === ""
+  return String(value) === selected
+}
 
 const leadStatusLabels: Record<AdminLead["estado"], string> = {
   nuevo: "Recibida",
@@ -102,6 +147,8 @@ const tabs: { id: AdminTab; label: string; icon: string }[] = [
   { id: "pagos", label: "Pagos", icon: "money" },
 
   { id: "logistica", label: "Logística", icon: "file" },
+
+  { id: "stock-servicios", label: "Stock servicios", icon: "file" },
 
   { id: "catalogos", label: "Catálogos", icon: "file" },
 
@@ -141,6 +188,14 @@ const catalogFields: Record<AdminCatalogType, {
     { name: "category_id", label: "Categoría", type: "select" },
 
     { name: "subcategory_id", label: "Subcategoría", type: "select" },
+
+    { name: "planificacion_prioridad", label: "Prioridad de atención", type: "select" },
+
+    { name: "planificacion_estandarizacion", label: "Nivel de estandarización", type: "select" },
+
+    { name: "planificacion_estado_preparacion", label: "Disponibilidad", type: "select" },
+
+    { name: "planificacion_tiempo_estimado_dias", label: "Plazo estimado (días calendario)", type: "number" },
 
     { name: "orden", label: "Orden", type: "number" },
 
@@ -319,6 +374,13 @@ function AdminPortal({
   const [categories, setCategories] = useState<AdminCategory[]>([])
 
   const [adminServices, setAdminServices] = useState<ApiService[]>([])
+
+  const [serviceFilters, setServiceFilters] = useState<ServiceFilterDraft>({
+    category: "",
+    priority: "",
+    standardization: "",
+    availability: "",
+  })
 
   const [reviews, setReviews] = useState<AdminReview[]>([])
 
@@ -809,6 +871,23 @@ function AdminPortal({
       }
     }
 
+    if (catalogType === "servicios") {
+      const estimatedDays = String(
+        catalogDraft.planificacion_tiempo_estimado_dias ?? "",
+      ).trim()
+      payload.planificacion = {
+        prioridad: catalogDraft.planificacion_prioridad || null,
+        estandarizacion: catalogDraft.planificacion_estandarizacion || null,
+        estado_preparacion:
+          catalogDraft.planificacion_estado_preparacion || null,
+        tiempo_estimado_dias: estimatedDays ? Number(estimatedDays) : null,
+      }
+      delete payload.planificacion_prioridad
+      delete payload.planificacion_estandarizacion
+      delete payload.planificacion_estado_preparacion
+      delete payload.planificacion_tiempo_estimado_dias
+    }
+
     const saved = await runAction(
       () =>
         saveAdminCatalogItem<CatalogItem>(
@@ -895,9 +974,21 @@ function AdminPortal({
 
   const editCatalogItem = (item: CatalogItem) => {
     const draft: CatalogDraft = {}
+    const planning = isServiceCatalogItem(item) ? item.planificacion : null
+    const planningDraftValues: Record<string, string | number | null> = {
+      planificacion_prioridad: planning?.prioridad ?? null,
+      planificacion_estandarizacion: planning?.estandarizacion ?? null,
+      planificacion_estado_preparacion:
+        planning?.estado_preparacion ?? null,
+      planificacion_tiempo_estimado_dias:
+        planning?.tiempo_estimado_dias ?? null,
+    }
 
     for (const field of catalogFields[catalogType]) {
-      const value = item[(field.name as keyof CatalogItem)]
+      const value =
+        field.name in planningDraftValues
+          ? planningDraftValues[field.name]
+          : item[(field.name as keyof CatalogItem)]
 
       draft[field.name] =
         ["incluye", "entregables", "tecnologias"].includes(field.name) &&
@@ -1062,6 +1153,49 @@ function AdminPortal({
     )
 
     .slice(0, 4)
+
+  const serviceItems = catalogItems.filter(isServiceCatalogItem)
+  const servicePlanningAlerts = serviceItems.filter(
+    (service) =>
+      !service.planificacion?.estado_preparacion ||
+      (!service.planificacion?.tiempo_estimado_dias &&
+        service.planificacion?.estado_preparacion !== "pausado"),
+  ).length
+  const filteredCatalogItems =
+    catalogType === "servicios"
+      ? serviceItems
+          .filter(
+            (service) =>
+              matchesServiceFilter(
+                serviceFilters.category,
+                service.category_id,
+              ) &&
+              matchesServiceFilter(
+                serviceFilters.priority,
+                service.planificacion?.prioridad,
+              ) &&
+              matchesServiceFilter(
+                serviceFilters.standardization,
+                service.planificacion?.estandarizacion,
+              ) &&
+              matchesServiceFilter(
+                serviceFilters.availability,
+                service.planificacion?.estado_preparacion,
+              ),
+          )
+          .sort((first, second) => {
+            const priorityRank = { alta: 0, media: 1, baja: 2 }
+            const firstRank =
+              first.planificacion?.prioridad == null
+                ? 3
+                : priorityRank[first.planificacion.prioridad]
+            const secondRank =
+              second.planificacion?.prioridad == null
+                ? 3
+                : priorityRank[second.planificacion.prioridad]
+            return firstRank - secondRank || first.orden - second.orden
+          })
+      : catalogItems
 
   return (
     <div className="portal-shell admin-shell">
@@ -2043,6 +2177,10 @@ function AdminPortal({
 
           {tab === "logistica" && <AdminLogistics token={session.token} />}
 
+          {tab === "stock-servicios" && (
+            <AdminServiceStock token={session.token} />
+          )}
+
           {tab === "configuracion" && (
             <form
               className="portal-panel auth-form admin-settings-form"
@@ -2660,6 +2798,100 @@ function AdminPortal({
                   <option value="testimonios">Testimonios</option>
                 </select>
               </div>
+              {catalogType === "servicios" && (
+                <div className="quote-fields">
+                  <div className="panel-head">
+                    <div>
+                      <h3>Almacenamiento inteligente</h3>
+                      <p>
+                        Clasifica, prioriza y revisa disponibilidad y plazos
+                        estimados de cada servicio.
+                      </p>
+                    </div>
+                  </div>
+                  <label>
+                    Categoría o línea
+                    <select
+                      value={serviceFilters.category}
+                      onChange={(event) =>
+                        setServiceFilters({
+                          ...serviceFilters,
+                          category: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Todas las categorías</option>
+                      <option value="none">Sin categoría</option>
+                      {categories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {category.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Prioridad
+                    <select
+                      value={serviceFilters.priority}
+                      onChange={(event) =>
+                        setServiceFilters({
+                          ...serviceFilters,
+                          priority: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Todas las prioridades</option>
+                      <option value="none">Sin definir</option>
+                      <option value="alta">Alta</option>
+                      <option value="media">Media</option>
+                      <option value="baja">Baja</option>
+                    </select>
+                  </label>
+                  <label>
+                    Estandarización
+                    <select
+                      value={serviceFilters.standardization}
+                      onChange={(event) =>
+                        setServiceFilters({
+                          ...serviceFilters,
+                          standardization: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Todos los niveles</option>
+                      <option value="none">Sin definir</option>
+                      <option value="plantilla">Base lista</option>
+                      <option value="a_medida">A medida</option>
+                    </select>
+                  </label>
+                  <label>
+                    Disponibilidad
+                    <select
+                      value={serviceFilters.availability}
+                      onChange={(event) =>
+                        setServiceFilters({
+                          ...serviceFilters,
+                          availability: event.target.value,
+                        })
+                      }
+                    >
+                      <option value="">Todos los estados</option>
+                      <option value="none">Sin definir</option>
+                      <option value="disponible">Disponible</option>
+                      <option value="en_preparacion">En preparación</option>
+                      <option value="pausado">Pausado</option>
+                    </select>
+                  </label>
+                  {servicePlanningAlerts > 0 && (
+                    <p className="form-status" role="status">
+                      {servicePlanningAlerts} servicio
+                      {servicePlanningAlerts === 1 ? "" : "s"} sin
+                      disponibilidad o plazo definidos. Completa su ficha para
+                      revisar esos pendientes.
+                    </p>
+                  )}
+                </div>
+              )}
               <form
                 className="auth-form"
                 onSubmit={(event) => void submitCatalogItem(event)}
@@ -2753,6 +2985,30 @@ function AdminPortal({
                                 {subcategory.nombre}
                               </option>
                             ))}
+                        {field.name === "planificacion_prioridad" &&
+                          Object.entries(servicePriorityLabels).map(
+                            ([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ),
+                          )}
+                        {field.name === "planificacion_estandarizacion" &&
+                          Object.entries(serviceStandardizationLabels).map(
+                            ([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ),
+                          )}
+                        {field.name === "planificacion_estado_preparacion" &&
+                          Object.entries(serviceAvailabilityLabels).map(
+                            ([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ),
+                          )}
                         {field.name === "related_service_id" &&
                           adminServices.map((service) => (
                             <option
@@ -2772,11 +3028,22 @@ function AdminPortal({
                             "orden",
                             "imagen_alt",
                             "slug",
+                            "planificacion_tiempo_estimado_dias",
                           ].includes(field.name)
                         }
-                        min={field.type === "number" ? 0 : undefined}
+                        min={
+                          field.name === "planificacion_tiempo_estimado_dias"
+                            ? 1
+                            : field.type === "number"
+                              ? 0
+                              : undefined
+                        }
                         step={
-                          field.name === "precio_desde" ? "0.01" : undefined
+                          field.name === "precio_desde"
+                            ? "0.01"
+                            : field.type === "number"
+                              ? "1"
+                              : undefined
                         }
                         value={String(catalogDraft[field.name] ?? "")}
                         onChange={(event) =>
@@ -2807,7 +3074,7 @@ function AdminPortal({
                   </button>
                 </div>
               </form>
-              {catalogItems.map((item) => (
+              {filteredCatalogItems.map((item) => (
                 <div className="payment-row" key={item.id}>
                   <span>
                     <span aria-hidden="true">•</span>
@@ -2825,6 +3092,50 @@ function AdminPortal({
                       : item.activo
                         ? "Publicado"
                         : "Oculto"}
+                    {isServiceCatalogItem(item) && (
+                      <>
+                        <br />
+                        <small>
+                          {categories.find(
+                            (category) => category.id === item.category_id,
+                          )?.nombre ?? "Sin categoría"}
+                          {" · Prioridad "}
+                          {item.planificacion?.prioridad
+                            ? servicePriorityLabels[
+                                item.planificacion.prioridad
+                              ]
+                            : "sin definir"}
+                          {" · "}
+                          {item.planificacion?.estandarizacion
+                            ? serviceStandardizationLabels[
+                                item.planificacion.estandarizacion
+                              ]
+                            : "Nivel sin definir"}
+                          {" · "}
+                          {item.planificacion?.estado_preparacion
+                            ? serviceAvailabilityLabels[
+                                item.planificacion.estado_preparacion
+                              ]
+                            : "Disponibilidad sin definir"}
+                          {" · Plazo "}
+                          {item.planificacion?.tiempo_estimado_dias
+                            ? `${item.planificacion.tiempo_estimado_dias} días`
+                            : "por definir"}
+                          {(!item.planificacion?.tiempo_estimado_dias &&
+                            item.planificacion?.estado_preparacion !==
+                              "pausado") ||
+                          !item.planificacion?.estado_preparacion ? (
+                            <>
+                              <br />
+                              <span>
+                                Alerta: revisa la disponibilidad o define el
+                                plazo estimado.
+                              </span>
+                            </>
+                          ) : null}
+                        </small>
+                      </>
+                    )}
                   </p>
                   <strong>
                     {"precio_desde" in item && item.precio_desde != null

@@ -1,4 +1,8 @@
-import type { ApiService, QuotePaymentPreference } from "../lib/api"
+import type {
+  ApiService,
+  QuotePaymentPreference,
+  VisualTemplateId,
+} from "../lib/api"
 
 export function separarContacto(
   valor: string,
@@ -320,15 +324,27 @@ export const demoReviewExamples = [
 
 export const reviewPageSize = 6
 
-export type QuotePaymentChoice = "undecided" | "bank_transfer" | "yape"
+export type QuotePaymentChoice =
+  | "undecided"
+  | "card"
+  | "bank_transfer"
+  | "yape"
+  | "plin"
 
 export const quotePaymentOptions: {
   value: QuotePaymentChoice
   label: string
   description: string
-  icon: "bank_transfer" | "yape" | "later"
+  icon: "card" | "bank_transfer" | "yape" | "plin" | "later"
   apiPreference: QuotePaymentPreference
 }[] = [
+  {
+    value: "card",
+    label: "Tarjeta de Crédito/Débito",
+    description: "Pago seguro con tarjeta.",
+    icon: "card",
+    apiPreference: "card",
+  },
   {
     value: "bank_transfer",
     label: "Transferencia bancaria BCP",
@@ -343,6 +359,14 @@ export const quotePaymentOptions: {
       "Verás el QR y el monto estimado después de enviar la solicitud.",
     icon: "yape",
     apiPreference: "yape",
+  },
+  {
+    value: "plin",
+    label: "Plin",
+    description:
+      "Verás los datos de pago después de enviar la solicitud.",
+    icon: "plin",
+    apiPreference: "plin",
   },
   {
     value: "undecided",
@@ -667,6 +691,59 @@ export const quoteTypes = [
     description: "Página enfocada en una campaña u objetivo.",
   },
 ]
+
+export interface VisualTemplateOption {
+  id: VisualTemplateId
+  name: string
+  description: string
+  fontLabel: string
+  palette: readonly [string, string, string]
+}
+
+export const visualTemplates = [
+  {
+    id: "sin-preferencia",
+    name: "Sin preferencia",
+    description: "Definiremos la dirección visual durante la propuesta.",
+    fontLabel: "A definir",
+    palette: ["#f6f4ed", "#102c2c", "#c9f45b"],
+  },
+  {
+    id: "moderna",
+    name: "Moderna",
+    description: "Contrastes claros y acentos dinámicos para una marca actual.",
+    fontLabel: "Sans serif + títulos expresivos",
+    palette: ["#f6f4ed", "#102c2c", "#c9f45b"],
+  },
+  {
+    id: "minimalista",
+    name: "Minimalista",
+    description: "Espacios amplios, pocos elementos y tonos neutros.",
+    fontLabel: "Sans serif limpia",
+    palette: ["#f7f7f5", "#242424", "#d9d4c8"],
+  },
+  {
+    id: "editorial",
+    name: "Editorial",
+    description: "Jerarquía tipográfica y tonos cálidos para contar tu historia.",
+    fontLabel: "Serif + sans serif",
+    palette: ["#faf5ea", "#30231d", "#bf704e"],
+  },
+  {
+    id: "corporativa",
+    name: "Corporativa",
+    description: "Composición ordenada y acentos azules para comunicar confianza.",
+    fontLabel: "Sans serif profesional",
+    palette: ["#f2f6fa", "#18324b", "#2b6cb0"],
+  },
+  {
+    id: "personalizada",
+    name: "Con mi marca",
+    description: "Comparte colores de referencia para adaptar el diseño a tu identidad.",
+    fontLabel: "Tipografía por definir",
+    palette: ["#f6f4ed", "#102c2c", "#c9f45b"],
+  },
+] satisfies readonly VisualTemplateOption[]
 
 export const quoteModules = [
   {

@@ -13,7 +13,7 @@ import {
   serviceProposalGuidance,
   serviceSlug,
 } from "../../constants/siteData"
-import { updateMeta } from "../../utils/siteSettings"
+import { applyPageMetadata } from "../../utils/siteSettings"
 
 export function StoreCoverage() {
   const [location, setLocation] = useState("")
@@ -113,32 +113,44 @@ export default function ServiceDetail({
   }, [slug, service])
 
   useEffect(() => {
-    if (!detail) return
+    if (!detail) {
+      applyPageMetadata({
+        title: "Servicio no encontrado | DigitalPyme",
+        description: "El servicio solicitado no está disponible.",
+        canonicalPath: `/servicios/${slug}`,
+        robots: "noindex, follow",
+      })
+      return
+    }
+
     const title = `${detail.nombre} | DigitalPyme`
     const description =
       detail.descripcion_larga ||
       detail.descripcion ||
       `Conoce el servicio de ${detail.nombre} de DigitalPyme.`
-    document.title = title
-    updateMeta('meta[name="description"]', "name", "description", description)
-    updateMeta('meta[property="og:title"]', "property", "og:title", title)
-    updateMeta(
-      'meta[property="og:description"]',
-      "property",
-      "og:description",
+
+    applyPageMetadata({
+      title,
       description,
-    )
-    updateMeta(
-      'meta[property="og:url"]',
-      "property",
-      "og:url",
-      `${window.location.origin}/servicios/${slug}`,
-    )
-    const canonical = document.head.querySelector<HTMLLinkElement>(
-      'link[rel="canonical"]',
-    )
-    if (canonical)
-      canonical.href = `${window.location.origin}/servicios/${slug}`
+      canonicalPath: `/servicios/${slug}`,
+      structuredData: {
+        "@context": "https://schema.org",
+        "@type": "Service",
+        name: detail.nombre,
+        description,
+        provider: {
+          "@type": "Organization",
+          "@id": "https://digitalpyme.pe/#organization",
+          name: "DigitalPyme",
+          url: "https://digitalpyme.pe/",
+        },
+        areaServed: { "@type": "Country", name: "Peru" },
+        url: `${window.location.origin}/servicios/${slug}`,
+        ...(detail.category?.nombre || detail.categoria
+          ? { serviceType: detail.category?.nombre || detail.categoria }
+          : {}),
+      },
+    })
   }, [detail, slug])
 
   if (!detail) {

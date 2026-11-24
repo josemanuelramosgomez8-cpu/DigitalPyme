@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { updateMeta } from "../../utils/siteSettings"
+import { applyPageMetadata } from "../../utils/siteSettings"
 import {
   additionalDigitalServices,
   pricingCategories,
@@ -11,28 +11,12 @@ export default function PricingPage({
   onQuote: (service?: string, message?: string) => void
 }) {
   useEffect(() => {
-    const title = "Precios y planes | DigitalPyme"
-    const description =
-      "Conoce los planes de páginas web, landing pages, tiendas virtuales y servicios digitales de DigitalPyme."
-    document.title = title
-    updateMeta('meta[name="description"]', "name", "description", description)
-    updateMeta('meta[property="og:title"]', "property", "og:title", title)
-    updateMeta(
-      'meta[property="og:description"]',
-      "property",
-      "og:description",
-      description,
-    )
-    updateMeta(
-      'meta[property="og:url"]',
-      "property",
-      "og:url",
-      `${window.location.origin}/precios`,
-    )
-    const canonical = document.head.querySelector<HTMLLinkElement>(
-      'link[rel="canonical"]',
-    )
-    if (canonical) canonical.href = `${window.location.origin}/precios`
+    applyPageMetadata({
+      title: "Precios y planes | DigitalPyme",
+      description:
+        "Conoce los planes de páginas web, landing pages, tiendas virtuales y servicios digitales de DigitalPyme.",
+      canonicalPath: "/precios",
+    })
   }, [])
 
   return (

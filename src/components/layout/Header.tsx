@@ -128,7 +128,7 @@ export default function Header({
           <button
             type="button"
             onClick={openCart}
-            className="relative inline-flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-300/90 text-stone-800 shadow-2xs hover:border-emerald-600 transition-all cursor-pointer group"
+            className="header-cart relative inline-flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-300/90 text-stone-800 shadow-2xs hover:border-emerald-600 transition-all cursor-pointer group"
             aria-label={`Ver carrito de compras con ${totalItems} servicios`}
             title="Ver carrito de servicios"
           >

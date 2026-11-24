@@ -1,24 +1,27 @@
 import React, { useEffect, useState } from "react"
 import Icon from "../common/Icon"
+import Brand from "../common/Brand"
 import {
   requestQuoteVerificationCode,
   submitProposal,
   verifyQuoteEmailCode,
   type ApiService,
   type SolicitudResponse,
+  type VisualTemplateId,
 } from "../../lib/api"
 import type { LegalKind } from "../../lib/api"
 import {
   formatCurrency,
-  formatServiceMeta,
   pricingCategories,
   quoteCountries,
   quoteModules,
   quotePaymentOptions,
   quoteTypes,
+  visualTemplates,
   type QuotePaymentChoice,
 } from "../../constants/siteData"
 import { serviceImage } from "../../ServiceCart"
+import { useCart } from "../../context/CartContext"
 import { useScrollLock } from "../../hooks/useScrollLock"
 
 export function QuotePaymentIcon({
@@ -26,11 +29,13 @@ export function QuotePaymentIcon({
 }: {
   method: QuotePaymentChoice | "later"
 }) {
-  if (method === "bank_transfer" || method === "yape") {
+  if (method === "bank_transfer" || method === "yape" || method === "plin") {
     const source =
       method === "bank_transfer"
         ? "/payment-methods/bcp.svg"
-        : "/payment-methods/yape.png"
+        : method === "yape"
+          ? "/payment-methods/yape.png"
+          : "/payment-methods/plin.png"
     return (
       <img
         className={`quote-payment-icon quote-payment-icon-${method}`}
@@ -71,6 +76,19 @@ export default function QuoteBuilder({
   onOpenLegal: (kind: LegalKind) => void
 }) {
   useScrollLock(true)
+  const {
+    cartItems,
+    currency,
+    setCurrency,
+    subtotal,
+    hasQuotationOnlyItems,
+    formatPrice,
+    formatAmount,
+    totalItems,
+    updateQuantity,
+    removeFromCart,
+    clearCart,
+  } = useCart()
 
   const [savedServices] = useState<string[]>(() => {
     try {
@@ -90,10 +108,15 @@ export default function QuoteBuilder({
   const requestedServices = [
     ...new Set(
       isServiceCartRequest
-        ? initialServices
+        ? cartItems.map((item) => item.nombre)
         : [...savedServices, ...initialServices],
     ),
   ]
+  const supportsVisualTemplate = isServiceCartRequest
+    ? requestedServices.some((name) =>
+        /web|tienda|landing|cat[aá]logo/i.test(name),
+      )
+    : true
   const initialType = requestedServices.some((name) => /tienda/i.test(name))
     ? "store"
     : /landing/i.test(initialMessage)
@@ -107,6 +130,20 @@ export default function QuoteBuilder({
     requestedPlan ?? "Empresarial",
   )
   const [selectedModules, setSelectedModules] = useState<string[]>([])
+  const [visualTemplate, setVisualTemplate] =
+    useState<VisualTemplateId>("sin-preferencia")
+  const [primaryColor, setPrimaryColor] = useState("#102c2c")
+  const [accentColor, setAccentColor] = useState("#c9f45b")
+  const [projectGoals, setProjectGoals] = useState("")
+  const [targetAudience, setTargetAudience] = useState("")
+  const [promotedServices, setPromotedServices] = useState("")
+  const [requiredPages, setRequiredPages] = useState("")
+  const [integrations, setIntegrations] = useState("")
+  const [availableContent, setAvailableContent] = useState("")
+  const [desiredDeadline, setDesiredDeadline] = useState("")
+  const [maxBudget, setMaxBudget] = useState("")
+  const [referenceSites, setReferenceSites] = useState("")
+  const [projectNotes, setProjectNotes] = useState("")
   const [step, setStep] = useState(isServiceCartRequest ? 3 : 0)
   const [nombre, setNombre] = useState("")
   const [apellido, setApellido] = useState("")
@@ -117,6 +154,17 @@ export default function QuoteBuilder({
   const [mensaje, setMensaje] = useState("")
   const [metodoPagoPreferido, setMetodoPagoPreferido] =
     useState<QuotePaymentChoice>("undecided")
+  const [paymentTab, setPaymentTab] = useState<"card" | "wallet" | "bank">(
+    "wallet",
+  )
+  const [paymentPhone, setPaymentPhone] = useState("")
+  const [receiptType, setReceiptType] = useState<"boleta" | "factura">(
+    "boleta",
+  )
+  const [documentType, setDocumentType] = useState<"dni" | "ruc">("dni")
+  const [documentNumber, setDocumentNumber] = useState("")
+  const [billingCompany, setBillingCompany] = useState("")
+  const [billingAddress, setBillingAddress] = useState("")
   const [aceptaTerminos, setAceptaTerminos] = useState(false)
   const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false)
   const [website, setWebsite] = useState("")
@@ -138,6 +186,9 @@ export default function QuoteBuilder({
 
   const selectedType =
     quoteTypes.find((type) => type.id === typeId) ?? quoteTypes[0]
+  const selectedVisualTemplate =
+    visualTemplates.find((template) => template.id === visualTemplate) ??
+    visualTemplates[0]
   const planCategory = pricingCategories.find(
     (category) => category.title === selectedType.pricingCategory,
   )
@@ -278,6 +329,10 @@ export default function QuoteBuilder({
 
   const enviar = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (isServiceCartRequest && cartItems.length === 0) {
+      setError("Agrega al menos un servicio antes de enviar la solicitud.")
+      return
+    }
     if (step < 3) {
       setError("")
       setStep((current) => Math.min(current + 1, 3))
@@ -355,7 +410,45 @@ export default function QuoteBuilder({
             (option) => option.value === metodoPagoPreferido,
           )?.label ?? "Aún no lo sé"
         }.`,
+        isServiceCartRequest
+          ? `Moneda de referencia para la cotización: ${currency}. El monto final se confirmará en la propuesta.`
+          : "",
+        paymentPhone.trim() &&
+        (metodoPagoPreferido === "yape" || metodoPagoPreferido === "plin")
+          ? `Número de celular registrado en ${metodoPagoPreferido === "yape" ? "Yape" : "Plin"}: ${paymentPhone.trim()}`
+          : "",
+        `Factura y comprobante: ${receiptType === "factura" ? "Factura" : "Boleta"} (${documentType.toUpperCase()}${documentNumber.trim() ? ` ${documentNumber.trim()}` : ""}${billingCompany.trim() ? ` · Razón social: ${billingCompany.trim()}` : ""})`,
         mensaje.trim() ? `Detalles del proyecto: ${mensaje.trim()}` : "",
+        projectGoals.trim()
+          ? `Objetivos principales: ${projectGoals.trim()}`
+          : "",
+        targetAudience.trim()
+          ? `Público objetivo: ${targetAudience.trim()}`
+          : "",
+        promotedServices.trim()
+          ? `Productos o servicios a promocionar: ${promotedServices.trim()}`
+          : "",
+        requiredPages.trim()
+          ? `Páginas o secciones requeridas: ${requiredPages.trim()}`
+          : "",
+        integrations.trim()
+          ? `Integraciones requeridas: ${integrations.trim()}`
+          : "",
+        availableContent.trim()
+          ? `Contenido disponible: ${availableContent.trim()}`
+          : "",
+        desiredDeadline.trim()
+          ? `Plazo deseado de entrega: ${desiredDeadline.trim()}`
+          : "",
+        maxBudget.trim()
+          ? `Presupuesto máximo: ${maxBudget.trim()}`
+          : "",
+        referenceSites.trim()
+          ? `Referencias o competidores: ${referenceSites.trim()}`
+          : "",
+        projectNotes.trim()
+          ? `Observaciones adicionales: ${projectNotes.trim()}`
+          : "",
         initialMessage.trim()
           ? `Referencia de la página: ${initialMessage.trim()}`
           : "",
@@ -379,6 +472,15 @@ export default function QuoteBuilder({
           quotePaymentOptions.find(
             (option) => option.value === metodoPagoPreferido,
           )?.apiPreference ?? "undecided",
+        plantilla_visual: supportsVisualTemplate ? visualTemplate : undefined,
+        color_primario:
+          supportsVisualTemplate && visualTemplate === "personalizada"
+            ? primaryColor
+            : undefined,
+        color_acento:
+          supportsVisualTemplate && visualTemplate === "personalizada"
+            ? accentColor
+            : undefined,
         mensaje: details,
       })
       setRespuesta(result)
@@ -395,56 +497,229 @@ export default function QuoteBuilder({
   }
 
   return (
-    <div className="quote-configurator-backdrop">
+    <div
+      className={`quote-configurator-backdrop${
+        isServiceCartRequest ? " quote-configurator-backdrop--checkout" : ""
+      }`}
+    >
       <section
-        className="quote-configurator"
+        className={`quote-configurator${
+          isServiceCartRequest ? " quote-configurator--checkout" : ""
+        }`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="quote-title"
       >
-        <header className="quote-configurator-header">
-          <div>
-            <span className="kicker">
-              {isServiceCartRequest
-                ? "Checkout de servicios"
-                : "Cotizador digital"}
-            </span>
-            <h2 id="quote-title">
-              {isServiceCartRequest
-                ? "Finaliza tu solicitud"
-                : "Configura tu proyecto"}
-            </h2>
-          </div>
-          <button
-            className="modal-close"
-            type="button"
-            aria-label="Cerrar cotizador"
-            onClick={onClose}
-          >
-            <Icon name="x" />
-          </button>
-        </header>
+        {isServiceCartRequest ? (
+          <>
+            <header className="quote-checkout-brandbar">
+              <div className="quote-checkout-brand-block">
+                <Brand />
+                <small>Digital services for PYMEs</small>
+              </div>
+              <span className="quote-checkout-secure">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <rect x="4" y="8" width="12" height="9" rx="2" />
+                  <path d="M7 8V5a3 3 0 0 1 6 0v3" />
+                </svg>
+                Solicitud segura
+              </span>
+              <button
+                className="modal-close"
+                type="button"
+                aria-label="Cerrar cotizador"
+                onClick={onClose}
+              >
+                <Icon name="x" />
+              </button>
+            </header>
+            <div className="quote-checkout-title">
+              <span className="kicker">COTIZACIÓN DE SERVICIOS</span>
+              <h1 id="quote-title">Finaliza tu solicitud</h1>
+              <p>
+                Revisa los servicios y comparte tus datos para recibir una
+                propuesta personalizada.
+              </p>
+            </div>
+            <nav
+              className="quote-checkout-progress"
+              aria-label="Etapas de la solicitud"
+            >
+              <ol>
+                <li className="complete">
+                  <span>1</span>
+                  Pedido
+                </li>
+                <li className="active">
+                  <span>2</span>
+                  Detalles
+                </li>
+                <li>
+                  <span>3</span>
+                  Pago
+                </li>
+                <li>
+                  <span>4</span>
+                  Propuesta
+                </li>
+              </ol>
+            </nav>
+          </>
+        ) : (
+          <header className="quote-configurator-header">
+            <div>
+              <span className="kicker">Cotizador digital</span>
+              <h2 id="quote-title">Configura tu proyecto</h2>
+            </div>
+            <button
+              className="modal-close"
+              type="button"
+              aria-label="Cerrar cotizador"
+              onClick={onClose}
+            >
+              <Icon name="x" />
+            </button>
+          </header>
+        )}
 
         {estado === "ok" ? (
           <div className="quote-success quote-configurator-success">
-            <ol className="quote-wizard-steps" aria-label="Pasos de cotización">
-              {(isServiceCartRequest
-                ? ["Carrito", "Checkout"]
-                : ["Tipo", "Plan", "Módulos", "Envío"]
-              ).map((label, index) => (
-                <li key={label} className="complete">
-                  <span>{index + 1}</span>
-                  {label}
-                </li>
-              ))}
-            </ol>
-            <span>
-              <Icon name="check" size={32} />
-            </span>
-            <h2>¡Recibimos tu solicitud!</h2>
+            {!isServiceCartRequest && (
+              <ol
+                className="quote-wizard-steps"
+                aria-label="Pasos de cotización"
+              >
+                {["Pedido", "Detalle", "Pago", "Facturación"].map((label, index) => (
+                  <li key={label} className="complete">
+                    <span>{index + 1}</span>
+                    {label}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <h2 className="quote-invoice-confirmation-title">
+              Confirmación de Pago y Factura Electrónica
+            </h2>
+            <section className="quote-invoice-confirmation" aria-label="Confirmación de solicitud y facturación">
+              <div className="quote-invoice-confirmation-status">
+                <span aria-hidden="true">✓</span>
+                <div>
+                  <strong>Solicitud registrada correctamente</strong>
+                  <small>No se realizó ningún cobro</small>
+                </div>
+                <b>
+                  {currency === "USD" ? "$ " : "S/ "}
+                  {isServiceCartRequest && subtotal > 0
+                    ? formatAmount(subtotal)
+                    : hasPublishedPrice
+                      ? formatCurrency(estimatedTotal)
+                      : "0.00"}
+                </b>
+              </div>
+              <div className="quote-invoice-confirmation-grid">
+                <div>
+                  <strong>Facturado a:</strong>
+                  <span>
+                    {nombre.trim()} {apellido.trim()}
+                    {billingCompany.trim() ? ` · ${billingCompany.trim()}` : ""}
+                  </span>
+                  {documentNumber.trim() && (
+                    <small>
+                      {documentType.toUpperCase()}: {documentNumber.trim()}
+                    </small>
+                  )}
+                  {billingAddress.trim() && <small>{billingAddress.trim()}</small>}
+                </div>
+                <div>
+                  <strong>Detalles de la solicitud:</strong>
+                  <small>
+                    Fecha: {new Date().toLocaleDateString("es-PE")}
+                  </small>
+                  <small>Vencimiento: A confirmar en la propuesta</small>
+                  <small>Número: DP-{String(Date.now()).slice(-10)}</small>
+                </div>
+              </div>
+              <div className="quote-invoice-confirmation-lines">
+                <div className="quote-invoice-confirmation-head">
+                  <strong>Servicio</strong>
+                  <strong>Descripción</strong>
+                  <strong>Cantidad</strong>
+                  <strong>Total</strong>
+                </div>
+                {requestedServices.map((name) => (
+                  <div key={name}>
+                    <span>{name}</span>
+                    <span>Servicio solicitado</span>
+                    <span>1</span>
+                    <strong>A cotizar</strong>
+                  </div>
+                ))}
+                <div className="quote-invoice-confirmation-subtotal">
+                  <span />
+                  <span />
+                  <strong>Subtotal</strong>
+                  <strong>
+                    {currency === "USD" ? "$ " : "S/ "}
+                    {isServiceCartRequest && subtotal > 0
+                      ? formatAmount(subtotal)
+                      : "0.00"}
+                  </strong>
+                </div>
+                <div className="quote-invoice-confirmation-subtotal">
+                  <span />
+                  <span />
+                  <strong>IGV (18%)</strong>
+                  <strong>
+                    {currency === "USD" ? "$ " : "S/ "}
+                    {isServiceCartRequest && subtotal > 0
+                      ? formatAmount(subtotal * 0.18)
+                      : "0.00"}
+                  </strong>
+                </div>
+                <div className="quote-invoice-confirmation-subtotal quote-invoice-confirmation-total">
+                  <span />
+                  <span />
+                  <strong>Total</strong>
+                  <strong>
+                    {currency === "USD" ? "$ " : "S/ "}
+                    {isServiceCartRequest && subtotal > 0
+                      ? formatAmount(subtotal * 1.18)
+                      : "0.00"}
+                  </strong>
+                </div>
+              </div>
+              <div className="quote-invoice-confirmation-footer">
+                <div className="quote-invoice-qr" aria-label="Código QR ilustrativo">
+                  <span>▦</span>
+                  <small>Validar comprobante</small>
+                </div>
+                <div className="quote-invoice-method">
+                  <strong>Método de pago:</strong>
+                  <span>
+                    {quotePaymentOptions.find(
+                      (option) => option.value === metodoPagoPreferido,
+                    )?.label ?? "A confirmar"}
+                  </span>
+                </div>
+                <div className="quote-invoice-actions">
+                  <button type="button" onClick={() => window.print()}>
+                    Descargar PDF
+                  </button>
+                  <button type="button" onClick={() => window.print()}>
+                    Enviar por correo
+                  </button>
+                  <span>Estado:</span>
+                  <strong>{receiptType === "factura" ? "Pendiente de emisión" : "Pendiente de emisión"}</strong>
+                </div>
+              </div>
+            </section>
             <p>
               Revisaremos el alcance de tu proyecto y te contactaremos para
-              enviarte una propuesta. Método elegido:{" "}
+              enviarte una propuesta.
+              {isServiceCartRequest && (
+                <> No se ha realizado ningún cobro.</>
+              )}{" "}
+              Método elegido:{" "}
               <strong>
                 {quotePaymentOptions.find(
                   (option) => option.value === metodoPagoPreferido,
@@ -455,7 +730,20 @@ export default function QuoteBuilder({
                 ? " El aviso por correo no pudo enviarse."
                 : ""}
             </p>
-            {(metodoPagoPreferido === "yape" ||
+            {supportsVisualTemplate &&
+              visualTemplate !== "sin-preferencia" && (
+                <p className="quote-template-success">
+                  Registramos tu referencia visual:{" "}
+                  <strong>{selectedVisualTemplate.name}</strong>
+                  {visualTemplate === "personalizada"
+                    ? ` (${primaryColor} / ${accentColor})`
+                    : ""}
+                  . La propuesta final confirmará el diseño y sus contrastes.
+                </p>
+              )}
+            {!isServiceCartRequest &&
+              (metodoPagoPreferido === "yape" ||
+              metodoPagoPreferido === "plin" ||
               metodoPagoPreferido === "bank_transfer") && (
               <section
                 className="quote-payment-confirmation"
@@ -474,17 +762,27 @@ export default function QuoteBuilder({
                   </strong>
                   <small>El importe final se confirmará en la propuesta.</small>
                 </div>
-                {metodoPagoPreferido === "yape" ? (
+                {metodoPagoPreferido === "yape" || metodoPagoPreferido === "plin" ? (
                   <div className="quote-payment-confirmation-details">
-                    <h3>Paga con Yape</h3>
+                    <h3>
+                      Paga con {metodoPagoPreferido === "yape" ? "Yape" : "Plin"}
+                    </h3>
                     <img
-                      src="/images/yape-qr.png"
-                      alt="Código QR de pago de DigitalPyme por Yape"
+                      src={
+                        metodoPagoPreferido === "yape"
+                          ? "/images/yape-qr.png"
+                          : "/images/yape-qr.png"
+                      }
+                      alt={`Código QR de pago de DigitalPyme por ${metodoPagoPreferido === "yape" ? "Yape" : "Plin"}`}
                     />
                     <p>
                       Titular: <strong>Juan Joseph Yacila Mogollon</strong>
                     </p>
-                    <p>Escanea el QR desde Yape e ingresa el monto indicado.</p>
+                    <p>
+                      Escanea el QR desde{" "}
+                      {metodoPagoPreferido === "yape" ? "Yape" : "Plin"} e
+                      ingresa el monto indicado.
+                    </p>
                   </div>
                 ) : (
                   <div className="quote-payment-confirmation-details">
@@ -551,30 +849,28 @@ export default function QuoteBuilder({
           </div>
         ) : (
           <>
-            <ol className="quote-wizard-steps" aria-label="Pasos de cotización">
-              {(isServiceCartRequest
-                ? ["Carrito", "Checkout"]
-                : ["Tipo", "Plan", "Módulos", "Envío"]
-              ).map((label, index) => (
-                <li
-                  key={label}
-                  className={
-                    isServiceCartRequest
-                      ? index === 0
-                        ? "complete"
-                        : "active"
-                      : step === index
+            {!isServiceCartRequest && (
+              <ol
+                className="quote-wizard-steps"
+                aria-label="Pasos de cotización"
+              >
+                {["Pedido", "Detalle", "Pago", "Facturación"].map((label, index) => (
+                  <li
+                    key={label}
+                    className={
+                      step === index
                         ? "active"
                         : step > index
                           ? "complete"
                           : ""
-                  }
-                >
-                  <span>{index + 1}</span>
-                  {label}
-                </li>
-              ))}
-            </ol>
+                    }
+                  >
+                    <span>{index + 1}</span>
+                    {label}
+                  </li>
+                ))}
+              </ol>
+            )}
             {isServiceCartRequest && (
               <p className="quote-request-status" role="status">
                 Tu pedido se está cotizando. Completa el registro y verifica tu
@@ -593,7 +889,7 @@ export default function QuoteBuilder({
               >
                 {step === 0 && (
                   <section>
-                    <h3>¿Qué tipo de web necesitas?</h3>
+                    <h3>Pedido</h3>
                     <p className="quote-step-intro">
                       Elige el tipo de proyecto que mejor se ajuste a tu
                       objetivo.
@@ -623,59 +919,10 @@ export default function QuoteBuilder({
 
                 {step === 1 && (
                   <section>
-                    <h3>Elige tu plan {selectedType.name}</h3>
+                    <h3>Detalle</h3>
                     <p className="quote-step-intro">
-                      Compara las opciones. El alcance definitivo se confirma en
-                      la propuesta.
-                    </p>
-                    {planCategory ? (
-                      <div className="quote-plan-grid">
-                        {planCategory.plans.map((plan) => (
-                          <button
-                            key={plan.name}
-                            type="button"
-                            className={
-                              selectedPlanName === plan.name ? "selected" : ""
-                            }
-                            aria-pressed={selectedPlanName === plan.name}
-                            onClick={() => setSelectedPlanName(plan.name)}
-                          >
-                            <span className="quote-plan-audience">
-                              {plan.audience}
-                            </span>
-                            <strong>{plan.name}</strong>
-                            <b>S/ {formatCurrency(plan.price)}</b>
-                            <span>
-                              {plan.pages} · {plan.sections}
-                            </span>
-                            <small>{plan.extras.slice(0, 4).join(" · ")}</small>
-                            <span className="quote-plan-time">
-                              Entrega estimada: {plan.delivery}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="quote-custom-plan">
-                        <span className="kicker">A medida</span>
-                        <h4>Catálogo online</h4>
-                        <p>
-                          Definiremos contigo el número de productos y las
-                          funciones para mostrar tu catálogo. El precio se
-                          confirma en la propuesta.
-                        </p>
-                        <strong>Cotización personalizada</strong>
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {step === 2 && (
-                  <section>
-                    <h3>Selecciona módulos adicionales</h3>
-                    <p className="quote-step-intro">
-                      Marca las funciones que te interesan. Las opciones por
-                      cotizar se detallarán en la propuesta.
+                      Marca las funciones que te interesan y elige una
+                      referencia visual para tu proyecto.
                     </p>
                     <div className="quote-module-grid">
                       {quoteModules.map((module) => {
@@ -705,25 +952,593 @@ export default function QuoteBuilder({
                         )
                       })}
                     </div>
-                    <p className="quote-included-note">
-                      El hosting, dominio, correos y SSL se incluyen o cotizan
-                      según el plan y sus condiciones de renovación.
+                    {supportsVisualTemplate && (
+                      <fieldset className="quote-template-picker">
+                        <legend>Preferencia de diseño visual (opcional)</legend>
+                        <p>
+                          Elige una referencia para tu web o tienda. Es una guía
+                          para la propuesta, no una plantilla publicada.
+                        </p>
+                        <div className="quote-template-grid">
+                          {visualTemplates.map((template) => (
+                            <label
+                              key={template.id}
+                              className={`quote-template-option${
+                                visualTemplate === template.id ? " selected" : ""
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="plantilla-visual"
+                                value={template.id}
+                                checked={visualTemplate === template.id}
+                                onChange={() => setVisualTemplate(template.id)}
+                              />
+                              <span className="quote-template-option-content">
+                                <span
+                                  className="quote-template-swatches"
+                                  aria-hidden="true"
+                                >
+                                  {template.palette.map((color, index) => (
+                                    <span
+                                      key={`${template.id}-${index}`}
+                                      style={{ backgroundColor: color }}
+                                    />
+                                  ))}
+                                </span>
+                                <strong>{template.name}</strong>
+                                <small>{template.description}</small>
+                                <small className="quote-template-font">
+                                  {template.fontLabel}
+                                </small>
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
+                    <fieldset className="quote-project-details">
+                      <legend>Información adicional del proyecto</legend>
+                      <div className="quote-project-details-grid">
+                        <label>
+                          <span>Objetivos principales</span>
+                          <textarea
+                            maxLength={500}
+                            value={projectGoals}
+                            onChange={(event) => setProjectGoals(event.target.value)}
+                            placeholder="Vender en línea, captar clientes, informar..."
+                          />
+                        </label>
+                        <label>
+                          <span>Público objetivo</span>
+                          <textarea
+                            maxLength={300}
+                            value={targetAudience}
+                            onChange={(event) => setTargetAudience(event.target.value)}
+                            placeholder="Edad, ubicación, necesidades o perfil..."
+                          />
+                        </label>
+                        <label>
+                          <span>Productos o servicios a promocionar</span>
+                          <textarea
+                            maxLength={400}
+                            value={promotedServices}
+                            onChange={(event) => setPromotedServices(event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          <span>Páginas o secciones requeridas</span>
+                          <textarea
+                            maxLength={400}
+                            value={requiredPages}
+                            onChange={(event) => setRequiredPages(event.target.value)}
+                            placeholder="Inicio, nosotros, servicios, tienda, contacto..."
+                          />
+                        </label>
+                        <label>
+                          <span>Integraciones requeridas</span>
+                          <textarea
+                            maxLength={400}
+                            value={integrations}
+                            onChange={(event) => setIntegrations(event.target.value)}
+                            placeholder="WhatsApp, redes sociales, pagos, reservas..."
+                          />
+                        </label>
+                        <label>
+                          <span>Contenido disponible</span>
+                          <textarea
+                            maxLength={400}
+                            value={availableContent}
+                            onChange={(event) => setAvailableContent(event.target.value)}
+                            placeholder="Textos, fotos, logotipo, videos..."
+                          />
+                        </label>
+                        <label>
+                          <span>Plazo deseado de entrega</span>
+                          <input
+                            value={desiredDeadline}
+                            onChange={(event) => setDesiredDeadline(event.target.value)}
+                            placeholder="Ej. 30 días"
+                          />
+                        </label>
+                        <label>
+                          <span>Presupuesto máximo</span>
+                          <input
+                            value={maxBudget}
+                            onChange={(event) => setMaxBudget(event.target.value)}
+                            placeholder="Ej. S/ 2,500"
+                          />
+                        </label>
+                        <label className="quote-project-detail-wide">
+                          <span>Referencias o competidores</span>
+                          <textarea
+                            maxLength={500}
+                            value={referenceSites}
+                            onChange={(event) => setReferenceSites(event.target.value)}
+                            placeholder="Enlaces de sitios o marcas que te gustan..."
+                          />
+                        </label>
+                        <label className="quote-project-detail-wide">
+                          <span>Observaciones adicionales</span>
+                          <textarea
+                            maxLength={600}
+                            value={projectNotes}
+                            onChange={(event) => setProjectNotes(event.target.value)}
+                          />
+                        </label>
+                      </div>
+                    </fieldset>
+                  </section>
+                )}
+
+                {step === 2 && (
+                  <section>
+                    <h3>Pasarela de Pago Segura - Finalizar Compra</h3>
+                    <p className="quote-step-intro">
+                      Selecciona cómo deseas pagar cuando apruebes la propuesta.
                     </p>
+                    <fieldset className="quote-payment-preference">
+                      <legend>Detalles de Pago</legend>
+                      <div className="quote-payment-tabs" role="tablist" aria-label="Métodos de pago">
+                        {([
+                          ["card", "Tarjeta de Crédito/Débito"],
+                          ["wallet", "Billetera Electrónica"],
+                          ["bank", "Transferencia Bancaria"],
+                        ] as const).map(([tab, label]) => (
+                          <button
+                            key={tab}
+                            type="button"
+                            role="tab"
+                            aria-selected={paymentTab === tab}
+                            className={paymentTab === tab ? "active" : ""}
+                            onClick={() => {
+                              setPaymentTab(tab)
+                              if (tab === "card") setMetodoPagoPreferido("card")
+                              if (tab === "wallet" && metodoPagoPreferido !== "yape" && metodoPagoPreferido !== "plin")
+                                setMetodoPagoPreferido("yape")
+                              if (tab === "bank") setMetodoPagoPreferido("bank_transfer")
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {paymentTab === "wallet" && (
+                        <div className="quote-wallet-options">
+                          {(["yape", "plin"] as const).map((choice) => (
+                            <label
+                              key={choice}
+                              className={metodoPagoPreferido === choice ? "selected" : ""}
+                            >
+                              <input
+                                type="radio"
+                                name="metodo-pago-preferido"
+                                value={choice}
+                                checked={metodoPagoPreferido === choice}
+                                onChange={() => setMetodoPagoPreferido(choice)}
+                              />
+                              <QuotePaymentIcon method={choice} />
+                              <span>
+                                <strong>{choice === "yape" ? "Yape" : "Plin"}</strong>
+                                <small>{choice === "yape" ? "Pago móvil con Yape" : "Pago móvil con Plin"}</small>
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {paymentTab === "wallet" && (
+                        <label className="quote-payment-phone">
+                          <span>Número de celular registrado</span>
+                          <span className="quote-payment-phone-input">
+                            <b aria-hidden="true">▯</b>
+                            <input
+                              type="tel"
+                              inputMode="tel"
+                              maxLength={20}
+                              value={paymentPhone}
+                              onChange={(event) =>
+                                setPaymentPhone(event.target.value.replace(/\D/g, ""))
+                              }
+                              placeholder="999 999 999"
+                            />
+                          </span>
+                          <small>Verifique el número antes de confirmar.</small>
+                        </label>
+                      )}
+                      {paymentTab !== "wallet" && (
+                        <p className="quote-payment-detail">
+                          {paymentTab === "card"
+                            ? "El pago con tarjeta se coordinará de forma segura al aprobar la cotización."
+                            : "Los datos de transferencia BCP se compartirán al aprobar la cotización."}
+                        </p>
+                      )}
+                      <button className="quote-payment-submit" type="submit">
+                        Pagar {currency === "USD" ? "$ " : "S/ "}
+                        {isServiceCartRequest && subtotal > 0
+                          ? formatAmount(subtotal)
+                          : hasPublishedPrice
+                            ? formatCurrency(estimatedTotal)
+                            : "0.00"}
+                      </button>
+                      <p className="quote-payment-secure">
+                        🔒 Transacción segura bajo protocolo HTTPS. Sus datos están protegidos.
+                      </p>
+                    </fieldset>
                   </section>
                 )}
 
                 {step === 3 && (
-                  <section>
-                    <h3>
-                      {isServiceCartRequest
-                        ? "Información de contacto"
-                        : "Registro comercial para formalizar tu cotización"}
-                    </h3>
-                    <p className="quote-step-intro">
-                      {isServiceCartRequest
-                        ? "Completa tus datos para que podamos preparar y enviarte la cotización."
-                        : "Completa tus datos de contacto y verifica tu correo. Tu solicitud no se enviará hasta completar este paso."}
-                    </p>
+                  <section
+                    className={
+                      isServiceCartRequest
+                        ? "quote-checkout-form-section"
+                        : "quote-standard-form-section"
+                    }
+                  >
+                    {isServiceCartRequest ? (
+                      <section className="quote-checkout-block">
+                        <h3>Pedido</h3>
+                        <div className="quote-checkout-order">
+                          {requestedServices.map((name) => (
+                            <div key={name}>
+                              <span>{name}</span>
+                              <strong>A cotizar</strong>
+                            </div>
+                          ))}
+                          <div className="quote-checkout-order-total">
+                            <span>Total</span>
+                            <strong>
+                              {hasPublishedPrice
+                                ? `S/ ${formatCurrency(estimatedTotal)}`
+                                : "S/ 0.00"}
+                            </strong>
+                          </div>
+                        </div>
+                      </section>
+                    ) : (
+                      <>
+                        <h3>Facturación</h3>
+                        <p className="quote-step-intro">
+                          Completa tus datos de contacto y verifica tu correo.
+                          Tu solicitud no se enviará hasta completar este paso.
+                        </p>
+                      </>
+                    )}
+                    {isServiceCartRequest && (
+                      <section className="quote-checkout-block">
+                        <h3>Detalle de pago</h3>
+                        <p className="quote-step-intro">
+                          Indica cómo prefieres coordinar el pago cuando apruebes
+                          la propuesta. No se realizará un cobro en este paso.
+                        </p>
+                    <fieldset
+                      className={`quote-payment-preference${
+                        isServiceCartRequest ? " quote-checkout-payment" : ""
+                      }`}
+                    >
+                      <legend>
+                        {isServiceCartRequest
+                          ? "Medio de pago preferido"
+                          : "Detalles de Pago"}
+                      </legend>
+                      <div
+                        className="quote-payment-tabs"
+                        role="tablist"
+                        aria-label="Métodos de pago"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={paymentTab === "card"}
+                          className={paymentTab === "card" ? "active" : ""}
+                          onClick={() => {
+                            setPaymentTab("card")
+                            setMetodoPagoPreferido("card")
+                          }}
+                        >
+                          Tarjeta de Crédito/Débito
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={paymentTab === "wallet"}
+                          className={paymentTab === "wallet" ? "active" : ""}
+                          onClick={() => {
+                            setPaymentTab("wallet")
+                            if (
+                              metodoPagoPreferido !== "yape" &&
+                              metodoPagoPreferido !== "plin"
+                            )
+                              setMetodoPagoPreferido("yape")
+                          }}
+                        >
+                          Billetera Electrónica
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={paymentTab === "bank"}
+                          className={paymentTab === "bank" ? "active" : ""}
+                          onClick={() => {
+                            setPaymentTab("bank")
+                            setMetodoPagoPreferido("bank_transfer")
+                          }}
+                        >
+                          Transferencia Bancaria
+                        </button>
+                      </div>
+
+                      {paymentTab === "wallet" && (
+                        <div className="quote-wallet-options">
+                          {(["yape", "plin"] as const).map((choice) => {
+                            const option = quotePaymentOptions.find(
+                              (item) => item.value === choice,
+                            )
+                            if (!option) return null
+                            return (
+                              <label
+                                key={choice}
+                                className={
+                                  metodoPagoPreferido === choice ? "selected" : ""
+                                }
+                              >
+                                <input
+                                  type="radio"
+                                  name="metodo-pago-preferido"
+                                  value={choice}
+                                  checked={metodoPagoPreferido === choice}
+                                  onChange={() => setMetodoPagoPreferido(choice)}
+                                />
+                                <QuotePaymentIcon method={option.icon} />
+                                <span>
+                                  <strong>{option.label}</strong>
+                                  <small>
+                                    {isServiceCartRequest
+                                      ? "Se coordinará después de aprobar la propuesta."
+                                      : choice === "yape"
+                                        ? "Pago móvil con Yape"
+                                        : "Pago móvil con Plin"}
+                                  </small>
+                                </span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+
+                      {paymentTab === "wallet" && (
+                        <label className="quote-payment-phone">
+                          <span>
+                            {isServiceCartRequest
+                              ? "Número de celular asociado a Yape o Plin (opcional)"
+                              : "Número de celular registrado"}
+                          </span>
+                          <span className="quote-payment-phone-input">
+                            <b aria-hidden="true">▯</b>
+                            <input
+                              type="tel"
+                              inputMode="tel"
+                              maxLength={20}
+                              value={paymentPhone}
+                              onChange={(event) =>
+                                setPaymentPhone(
+                                  event.target.value.replace(/\D/g, ""),
+                                )
+                              }
+                              placeholder="999 999 999"
+                            />
+                          </span>
+                          <small>
+                            {isServiceCartRequest
+                              ? "Solo se usará para coordinar el pago si apruebas la cotización."
+                              : "Verifique el número antes de confirmar."}
+                          </small>
+                        </label>
+                      )}
+
+                      {paymentTab === "card" && (
+                        <p className="quote-payment-detail">
+                          {isServiceCartRequest
+                            ? "Si apruebas la propuesta, coordinaremos contigo un método disponible. No se solicitan datos de tarjeta ni se procesa un pago desde esta solicitud."
+                            : "El pago con tarjeta se coordinará de forma segura al aprobar la cotización. No solicitamos datos de tarjeta en este formulario."}
+                        </p>
+                      )}
+
+                      {paymentTab === "bank" && (
+                        <p className="quote-payment-detail">
+                          {isServiceCartRequest
+                            ? "Las instrucciones de transferencia se compartirán únicamente después de aprobar la cotización."
+                            : "Podremos enviar los datos de la cuenta BCP al aprobar la cotización."}
+                        </p>
+                      )}
+                      <p className="quote-payment-disclaimer">
+                        {isServiceCartRequest
+                          ? "El importe final y la moneda se confirmarán en la propuesta. No compartas claves, PIN ni códigos bancarios."
+                          : "El monto es estimado y puede cambiar al revisar el alcance. No compartas claves, PIN ni códigos bancarios."}
+                      </p>
+                    </fieldset>
+                      </section>
+                    )}
+                    {isServiceCartRequest && (
+                      <section className="quote-checkout-block quote-checkout-invoice">
+                        <h3>Factura</h3>
+                        <p className="quote-step-intro">
+                          Selecciona el comprobante que deseas recibir al
+                          finalizar el pago.
+                        </p>
+                        <div className="quote-invoice-grid">
+                          <label>
+                            <span>Tipo de comprobante</span>
+                            <select
+                              value={receiptType}
+                              onChange={(event) => {
+                                const nextType = event.target.value as
+                                  | "boleta"
+                                  | "factura"
+                                setReceiptType(nextType)
+                                if (nextType === "factura") {
+                                  setDocumentType("ruc")
+                                } else if (documentType === "ruc") {
+                                  setDocumentType("dni")
+                                }
+                              }}
+                            >
+                              <option value="boleta">Boleta</option>
+                              <option value="factura">Factura</option>
+                            </select>
+                          </label>
+                          <label>
+                            <span>Documento</span>
+                            <select
+                              value={documentType}
+                              disabled={receiptType === "factura"}
+                              onChange={(event) =>
+                                setDocumentType(
+                                  event.target.value as "dni" | "ruc",
+                                )
+                              }
+                            >
+                              <option value="dni">DNI</option>
+                              <option value="ruc">RUC</option>
+                            </select>
+                          </label>
+                          <label>
+                            <span>{documentType.toUpperCase()} *</span>
+                            <input
+                              required
+                              inputMode="numeric"
+                              pattern={
+                                documentType === "dni"
+                                  ? "[0-9]{8}"
+                                  : "[0-9]{11}"
+                              }
+                              maxLength={documentType === "dni" ? 8 : 11}
+                              value={documentNumber}
+                              onChange={(event) =>
+                                setDocumentNumber(
+                                  event.target.value.replace(/\D/g, ""),
+                                )
+                              }
+                            />
+                          </label>
+                          {receiptType === "factura" && (
+                            <label>
+                              <span>Razón social *</span>
+                              <input
+                                required
+                                maxLength={255}
+                                value={billingCompany}
+                                onChange={(event) =>
+                                  setBillingCompany(event.target.value)
+                                }
+                              />
+                            </label>
+                          )}
+                          <label className="quote-project-detail-wide">
+                            <span>Dirección de facturación</span>
+                            <input
+                              maxLength={255}
+                              value={billingAddress}
+                              onChange={(event) =>
+                                setBillingAddress(event.target.value)
+                              }
+                            />
+                          </label>
+                        </div>
+                      </section>
+                    )}
+                    {isServiceCartRequest && (
+                      <h3 className="quote-checkout-contact-heading">
+                        Datos para recibir tu cotización
+                      </h3>
+                    )}
+                    {!isServiceCartRequest && (
+                      <section className="quote-checkout-invoice quote-standard-invoice">
+                        <h3>Datos de facturación</h3>
+                        <div className="quote-invoice-grid">
+                          <label>
+                            <span>Tipo de comprobante</span>
+                            <select
+                              value={receiptType}
+                              onChange={(event) => {
+                                const nextType = event.target.value as "boleta" | "factura"
+                                setReceiptType(nextType)
+                                if (nextType === "factura") setDocumentType("ruc")
+                                else if (documentType === "ruc") setDocumentType("dni")
+                              }}
+                            >
+                              <option value="boleta">Boleta</option>
+                              <option value="factura">Factura</option>
+                            </select>
+                          </label>
+                          <label>
+                            <span>Documento</span>
+                            <select
+                              value={documentType}
+                              disabled={receiptType === "factura"}
+                              onChange={(event) =>
+                                setDocumentType(event.target.value as "dni" | "ruc")
+                              }
+                            >
+                              <option value="dni">DNI</option>
+                              <option value="ruc">RUC</option>
+                            </select>
+                          </label>
+                          <label>
+                            <span>{documentType.toUpperCase()} *</span>
+                            <input
+                              required
+                              inputMode="numeric"
+                              pattern={documentType === "dni" ? "[0-9]{8}" : "[0-9]{11}"}
+                              maxLength={documentType === "dni" ? 8 : 11}
+                              value={documentNumber}
+                              onChange={(event) =>
+                                setDocumentNumber(event.target.value.replace(/\D/g, ""))
+                              }
+                            />
+                          </label>
+                          {receiptType === "factura" && (
+                            <label>
+                              <span>Razón social *</span>
+                              <input
+                                required
+                                maxLength={255}
+                                value={billingCompany}
+                                onChange={(event) => setBillingCompany(event.target.value)}
+                              />
+                            </label>
+                          )}
+                          <label className="quote-project-detail-wide">
+                            <span>Dirección de facturación</span>
+                            <input
+                              maxLength={255}
+                              value={billingAddress}
+                              onChange={(event) => setBillingAddress(event.target.value)}
+                            />
+                          </label>
+                        </div>
+                      </section>
+                    )}
                     <div className="quote-contact-grid">
                       <label>
                         <span>Nombre *</span>
@@ -814,54 +1629,6 @@ export default function QuoteBuilder({
                         />
                       </label>
                     </div>
-                    <fieldset
-                      className={`quote-payment-preference${
-                        isServiceCartRequest ? " quote-checkout-payment" : ""
-                      }`}
-                    >
-                      <legend>¿Cómo deseas pagar?</legend>
-                      <p>
-                        Al enviar la solicitud verás los datos del método
-                        elegido y el monto estimado de tu cotización.
-                      </p>
-                      <div>
-                        {quotePaymentOptions
-                          .filter((option) =>
-                            ["bank_transfer", "yape", "undecided"].includes(
-                              option.value,
-                            ),
-                          )
-                          .map((option) => (
-                            <label
-                              key={option.value}
-                              className={
-                                metodoPagoPreferido === option.value
-                                  ? "selected"
-                                  : ""
-                              }
-                            >
-                              <input
-                                type="radio"
-                                name="metodo-pago-preferido"
-                                value={option.value}
-                                checked={metodoPagoPreferido === option.value}
-                                onChange={() =>
-                                  setMetodoPagoPreferido(option.value)
-                                }
-                              />
-                              <QuotePaymentIcon method={option.icon} />
-                              <span>
-                                <strong>{option.label}</strong>
-                                <small>{option.description}</small>
-                              </span>
-                            </label>
-                          ))}
-                      </div>
-                      <p className="quote-payment-disclaimer">
-                        El monto es estimado y puede cambiar al revisar el
-                        alcance. No compartas claves, PIN ni códigos bancarios.
-                      </p>
-                    </fieldset>
                     <div className="quote-consents">
                       <label>
                         <input
@@ -1017,8 +1784,10 @@ export default function QuoteBuilder({
                   <button
                     className="button"
                     type="submit"
+                    hidden={step === 2}
                     disabled={
                       estado === "enviando" ||
+                      (isServiceCartRequest && cartItems.length === 0) ||
                       (step === 3 && !verificationToken)
                     }
                   >
@@ -1036,71 +1805,224 @@ export default function QuoteBuilder({
                   isServiceCartRequest ? " quote-checkout-summary" : ""
                 }`}
               >
-                <h3>
-                  {isServiceCartRequest
-                    ? "Resumen de solicitud"
-                    : "Tu inversión estimada"}
-                </h3>
-                <div className="quote-summary-price">
-                  {hasPublishedPrice ? (
-                    <>
-                      S/ {formatCurrency(estimatedTotal)}
-                      {hasUnpricedModules && (
-                        <small> más módulos a cotizar</small>
-                      )}
-                    </>
-                  ) : (
-                    "A cotizar"
-                  )}
-                </div>
-                {selectedPlan && (
-                  <p className="quote-summary-delivery">
-                    Entrega estimada en {selectedPlan.delivery}
-                  </p>
-                )}
-                {annualRenewal !== null && (
-                  <p className="quote-summary-renewal">
-                    Renovación anual referencial: S/{" "}
-                    {formatCurrency(annualRenewal)}
-                  </p>
-                )}
-                <div className="quote-summary-section">
-                  <strong>
-                    {isServiceCartRequest
-                      ? "Servicios seleccionados"
-                      : "Resumen del proyecto"}
-                  </strong>
-                  {isServiceCartRequest ? (
-                    requestedServices.map((name) => {
-                      const service = services.find(
-                        (item) => item.nombre === name,
-                      )
-                      return (
-                        <div className="quote-checkout-item" key={name}>
-                          <img
-                            src={
-                              service
-                                ? serviceImage(service)
-                                : "/images/services/servicio-digital.jpg"
-                            }
-                            alt=""
-                          />
-                          <span>
-                            <b>{name}</b>
-                            <small>
-                              {service?.category?.nombre ??
-                                service?.categoria ??
-                                "Servicio digital"}
-                            </small>
-                          </span>
-                          <small>
-                            {service ? formatServiceMeta(service) : "A cotizar"}
-                          </small>
+                {isServiceCartRequest ? (
+                  <>
+                    <div className="quote-checkout-services-header">
+                      <h3>
+                        Servicios ({totalItems}{" "}
+                        {totalItems === 1 ? "ítem" : "ítems"})
+                      </h3>
+                      <button
+                        type="button"
+                        disabled={cartItems.length === 0}
+                        onClick={clearCart}
+                      >
+                        Eliminar todo
+                      </button>
+                    </div>
+                    {cartItems.length > 0 ? (
+                      <div className="quote-checkout-products">
+                        {cartItems.map((item) => {
+                          const service = services.find(
+                            (entry) => entry.nombre === item.nombre,
+                          )
+                          return (
+                            <article
+                              className="quote-checkout-product"
+                              key={item.slug}
+                            >
+                              <img
+                                src={
+                                  item.imagen ||
+                                  (service
+                                    ? serviceImage(service)
+                                    : "/images/services/servicio-digital.jpg")
+                                }
+                                alt={item.nombre}
+                              />
+                              <div className="quote-checkout-product-content">
+                                <div className="quote-checkout-product-top">
+                                  <span>
+                                    {item.categoria ||
+                                      service?.category?.nombre ||
+                                      "Servicio digital"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Eliminar ${item.nombre}`}
+                                    onClick={() => removeFromCart(item.slug)}
+                                  >
+                                    <Icon name="x" size={14} />
+                                  </button>
+                                </div>
+                                <strong>{item.nombre}</strong>
+                                {item.descripcion && (
+                                  <small>{item.descripcion}</small>
+                                )}
+                                <div className="quote-checkout-product-bottom">
+                                  <b>{formatPrice(item.precio_desde)}</b>
+                                  <div
+                                    className="quote-checkout-quantity"
+                                    aria-label={`Cantidad de ${item.nombre}`}
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={item.quantity <= 1}
+                                      aria-label={`Disminuir cantidad de ${item.nombre}`}
+                                      onClick={() =>
+                                        updateQuantity(
+                                          item.slug,
+                                          item.quantity - 1,
+                                        )
+                                      }
+                                    >
+                                      <Icon name="minus" size={12} />
+                                    </button>
+                                    <span>{item.quantity}</span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Aumentar cantidad de ${item.nombre}`}
+                                      onClick={() =>
+                                        updateQuantity(
+                                          item.slug,
+                                          item.quantity + 1,
+                                        )
+                                      }
+                                    >
+                                      <Icon name="plus" size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </article>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="quote-checkout-empty">
+                        No hay servicios en el pedido. Agrega al menos uno para
+                        continuar con la solicitud.
+                      </p>
+                    )}
+                    <section className="quote-checkout-order-summary">
+                      <h3>Resumen del pedido</h3>
+                      <div>
+                        <span>Subtotal referencial</span>
+                        <strong>
+                          {subtotal > 0 ? formatAmount(subtotal) : "A cotizar"}
+                        </strong>
+                      </div>
+                      {hasQuotationOnlyItems && (
+                        <div>
+                          <span>Servicios sin precio publicado</span>
+                          <strong>Por cotizar</strong>
                         </div>
-                      )
-                    })
-                  ) : (
-                    <>
+                      )}
+                      <div className="quote-checkout-order-total">
+                        <span>Inversión estimada</span>
+                        <strong>
+                          {subtotal > 0
+                            ? `${formatAmount(subtotal)}${
+                                hasQuotationOnlyItems
+                                  ? " + servicios por cotizar"
+                                  : ""
+                              }`
+                            : "A cotizar"}
+                        </strong>
+                      </div>
+                      <label className="quote-currency-select">
+                        <span>Moneda de referencia</span>
+                        <select
+                          value={currency}
+                          onChange={(event) =>
+                            setCurrency(
+                              event.target.value === "USD" ? "USD" : "PEN",
+                            )
+                          }
+                        >
+                          <option value="PEN">S/ PEN</option>
+                          <option value="USD">$ USD</option>
+                        </select>
+                      </label>
+                    </section>
+                    {supportsVisualTemplate && (
+                      <div className="quote-checkout-template-summary">
+                        <strong>Preferencia visual</strong>
+                        <span>{selectedVisualTemplate.name}</span>
+                      </div>
+                    )}
+                    <p className="quote-summary-disclaimer">
+                      Importes referenciales; la cotización final se confirmará
+                      antes de cualquier pago. Enviar esta solicitud no genera
+                      un cobro.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    {step === 2 ? (
+                      <>
+                        <h3>Resumen de su pedido</h3>
+                        <div className="quote-summary-section">
+                          <strong>Servicios</strong>
+                          <p>{selectedType.name}</p>
+                          {requestedServices.map((name) => (
+                            <small key={name}>{name}</small>
+                          ))}
+                        </div>
+                        <div className="quote-payment-summary-total">
+                          <span>Total</span>
+                          <strong>
+                            {currency === "USD" ? "$ " : "S/ "}
+                            {hasPublishedPrice
+                              ? formatCurrency(estimatedTotal)
+                              : "0.00"}
+                          </strong>
+                        </div>
+                        <label className="quote-currency-select quote-payment-currency">
+                          <span>Seleccione moneda</span>
+                          <select
+                            value={currency}
+                            onChange={(event) =>
+                              setCurrency(
+                                event.target.value === "USD" ? "USD" : "PEN",
+                              )
+                            }
+                          >
+                            <option value="PEN">S/ PEN</option>
+                            <option value="USD">$ USD</option>
+                          </select>
+                        </label>
+                      </>
+                    ) : (
+                      <>
+                        <h3>Tu inversión estimada</h3>
+                        <div className="quote-summary-price">
+                          {hasPublishedPrice ? (
+                            <>
+                              S/ {formatCurrency(estimatedTotal)}
+                              {hasUnpricedModules && (
+                                <small> más módulos a cotizar</small>
+                              )}
+                            </>
+                          ) : (
+                            "A cotizar"
+                          )}
+                        </div>
+                      </>
+                    )}
+                    {selectedPlan && (
+                      <p className="quote-summary-delivery">
+                        Entrega estimada en {selectedPlan.delivery}
+                      </p>
+                    )}
+                    {annualRenewal !== null && (
+                      <p className="quote-summary-renewal">
+                        Renovación anual referencial: S/{" "}
+                        {formatCurrency(annualRenewal)}
+                      </p>
+                    )}
+                    <div className="quote-summary-section">
+                      <strong>Resumen del proyecto</strong>
                       <p>
                         {selectedType.name}:{" "}
                         {selectedPlan?.name ?? "Plan personalizado"}
@@ -1115,33 +2037,42 @@ export default function QuoteBuilder({
                         .map((name) => (
                           <small key={name}>{name}</small>
                         ))}
-                    </>
-                  )}
-                </div>
-                {!isServiceCartRequest && (
-                  <div className="quote-summary-section">
-                    <strong>Módulos</strong>
-                    {chosenModules.length > 0 ? (
-                      chosenModules.map((module) => (
-                        <small key={module.id}>
-                          {module.name}
-                          {module.price === null
-                            ? " · a cotizar"
-                            : module.price === 0
-                              ? " · incluido"
-                              : ` · S/ ${formatCurrency(module.price)}`}
-                        </small>
-                      ))
-                    ) : (
-                      <small>No seleccionaste módulos adicionales.</small>
+                    </div>
+                    <div className="quote-summary-section">
+                      <strong>Módulos</strong>
+                      {chosenModules.length > 0 ? (
+                        chosenModules.map((module) => (
+                          <small key={module.id}>
+                            {module.name}
+                            {module.price === null
+                              ? " · a cotizar"
+                              : module.price === 0
+                                ? " · incluido"
+                                : ` · S/ ${formatCurrency(module.price)}`}
+                          </small>
+                        ))
+                      ) : (
+                        <small>No seleccionaste módulos adicionales.</small>
+                      )}
+                    </div>
+                    {supportsVisualTemplate && (
+                      <div className="quote-summary-section">
+                        <strong>Preferencia visual</strong>
+                        <small>{selectedVisualTemplate.name}</small>
+                        {visualTemplate === "personalizada" && (
+                          <small>
+                            {primaryColor} · {accentColor}
+                          </small>
+                        )}
+                      </div>
                     )}
-                  </div>
+                    <p className="quote-summary-disclaimer">
+                      Precios referenciales en soles, sin IGV. El precio final y
+                      los plazos se confirman en la propuesta. No se realizará
+                      ningún cobro desde este formulario.
+                    </p>
+                  </>
                 )}
-                <p className="quote-summary-disclaimer">
-                  {isServiceCartRequest
-                    ? "La solicitud no genera cobros. Revisaremos los servicios y te enviaremos una cotización formal para que puedas aprobarla antes de pagar."
-                    : "Precios referenciales en soles, sin IGV. El precio final y los plazos se confirman en la propuesta. No se realizará ningún cobro desde este formulario."}
-                </p>
               </aside>
             </div>
           </>

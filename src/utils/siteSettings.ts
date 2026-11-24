@@ -1,5 +1,13 @@
 import { defaultSiteSettings, type SiteSettings } from "../lib/api"
 
+export interface PageMetadata {
+  title: string
+  description: string
+  canonicalPath?: string
+  robots?: string
+  structuredData?: Record<string, unknown> | null
+}
+
 export function updateMeta(
   selector: string,
   attribute: "name" | "property",
@@ -17,6 +25,66 @@ export function updateMeta(
     document.head.append(element)
   }
   element.content = content
+}
+
+export function applyPageMetadata({
+  title,
+  description,
+  canonicalPath = window.location.pathname,
+  robots = "index, follow",
+  structuredData = null,
+}: PageMetadata): void {
+  const canonicalUrl = new URL(canonicalPath, window.location.origin).toString()
+  const normalizedDescription = description.trim().replace(/\s+/g, " ")
+
+  document.title = title
+  updateMeta('meta[name="description"]', "name", "description", normalizedDescription)
+  updateMeta('meta[name="robots"]', "name", "robots", robots)
+  updateMeta('meta[property="og:title"]', "property", "og:title", title)
+  updateMeta(
+    'meta[property="og:description"]',
+    "property",
+    "og:description",
+    normalizedDescription,
+  )
+  updateMeta('meta[property="og:type"]', "property", "og:type", "website")
+  updateMeta('meta[property="og:url"]', "property", "og:url", canonicalUrl)
+  updateMeta(
+    'meta[name="twitter:title"]',
+    "name",
+    "twitter:title",
+    title,
+  )
+  updateMeta(
+    'meta[name="twitter:description"]',
+    "name",
+    "twitter:description",
+    normalizedDescription,
+  )
+
+  let canonical = document.head.querySelector<HTMLLinkElement>(
+    'link[rel="canonical"]',
+  )
+  if (!canonical) {
+    canonical = document.createElement("link")
+    canonical.rel = "canonical"
+    document.head.append(canonical)
+  }
+  canonical.href = canonicalUrl
+
+  const schemaId = "digitalpyme-page-schema"
+  let schema = document.getElementById(schemaId)
+  if (!structuredData) {
+    schema?.remove()
+    return
+  }
+  if (!schema) {
+    schema = document.createElement("script")
+    schema.id = schemaId
+    schema.setAttribute("type", "application/ld+json")
+    document.head.append(schema)
+  }
+  schema.textContent = JSON.stringify(structuredData).replace(/</g, "\\u003c")
 }
 
 export function mergeSiteSettings(
@@ -44,6 +112,8 @@ export function mergeSiteSettings(
 }
 
 export function applySiteSettings(settings: SiteSettings): void {
+  document.getElementById("digitalpyme-page-schema")?.remove()
+
   const root = document.documentElement
   root.style.setProperty("--ink", settings.theme.dark)
   root.style.setProperty("--lime", settings.theme.lime)

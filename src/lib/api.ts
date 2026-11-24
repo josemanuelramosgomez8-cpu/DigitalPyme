@@ -35,6 +35,8 @@ export interface ApiService {
 
   subcategory?: ServiceSubcategory | null
 
+  planificacion?: ServicePlanning | null
+
   calificacion_promedio?: number | string | null
 
   total_resenas?: number
@@ -42,6 +44,16 @@ export interface ApiService {
   activo: boolean
 
   orden: number
+}
+
+export interface ServicePlanning {
+  prioridad: "alta" | "media" | "baja" | null
+
+  estandarizacion: "plantilla" | "a_medida" | null
+
+  estado_preparacion: "disponible" | "en_preparacion" | "pausado" | null
+
+  tiempo_estimado_dias: number | null
 }
 
 export interface ServiceCategory {
@@ -163,6 +175,14 @@ export interface SolicitudResponse {
 }
 
 export type QuotePaymentPreference = "undecided" | "card" | "bank_transfer" | "yape" | "plin" | "yape_plin" | "paypal"
+
+export type VisualTemplateId =
+  | "sin-preferencia"
+  | "moderna"
+  | "minimalista"
+  | "editorial"
+  | "corporativa"
+  | "personalizada"
 
 export interface QuoteVerificationResponse {
   mensaje: string
@@ -540,6 +560,48 @@ export interface AdminProjectCapacity {
   available: number
 
   alerta_pocos_cupos: boolean
+}
+
+export interface AdminServiceInventoryMovement {
+  id: number
+
+  tipo: "entrada" | "salida"
+
+  cantidad: number
+
+  motivo: string
+
+  client: { id: number; nombre: string; empresa: string | null } | null
+
+  project: { id: number; nombre: string } | null
+
+  created_by: string | null
+
+  created_at: string | null
+}
+
+export interface AdminServiceInventory {
+  resource_type: "servicio" | "subcategoria"
+
+  resource_id: number
+
+  name: string
+
+  category: string | null
+
+  active: boolean
+
+  configured: boolean
+
+  available: number
+
+  minimum: number
+
+  status: "sin_configurar" | "disponible" | "cupo_bajo" | "agotado"
+
+  alert: boolean
+
+  movements: AdminServiceInventoryMovement[]
 }
 
 export interface StoreProduct {
@@ -1330,6 +1392,12 @@ export function submitProposal(payload: {
   website: string
 
   metodo_pago_preferido: QuotePaymentPreference
+
+  plantilla_visual?: VisualTemplateId
+
+  color_primario?: string
+
+  color_acento?: string
 
   mensaje?: string
 }): Promise<SolicitudResponse> {
@@ -2132,6 +2200,52 @@ export function updateAdminProjectCapacity(
 
     body: JSON.stringify({ month, capacity }),
   })
+}
+
+export function getAdminServiceInventory(
+  token: string,
+): Promise<AdminServiceInventory[]> {
+  return clientRequest("admin/inventario/servicios", token)
+}
+
+export function updateAdminServiceInventoryMinimum(
+  token: string,
+  resourceType: AdminServiceInventory["resource_type"],
+  resourceId: number,
+  minimum: number,
+): Promise<AdminServiceInventory> {
+  return clientRequest(
+    `admin/inventario/servicios/${resourceType}/${resourceId}/umbral`,
+    token,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ minimum }),
+    },
+  )
+}
+
+export function recordAdminServiceInventoryMovement(
+  token: string,
+  resourceType: AdminServiceInventory["resource_type"],
+  resourceId: number,
+  payload: {
+    tipo: "entrada" | "salida"
+    cantidad: number
+    motivo: string
+    client_id?: number
+    project_id?: number
+  },
+): Promise<AdminServiceInventory> {
+  return clientRequest(
+    `admin/inventario/servicios/${resourceType}/${resourceId}/movimientos`,
+    token,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  )
 }
 
 export function getAdminLeads(token: string): Promise<AdminLead[]> {

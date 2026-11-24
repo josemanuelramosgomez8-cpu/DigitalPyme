@@ -22,7 +22,11 @@ import {
   serviceSlug,
 } from "./constants/siteData"
 import { addServicesToCart } from "./utils/serviceCartStorage"
-import { applySiteSettings, mergeSiteSettings } from "./utils/siteSettings"
+import {
+  applyPageMetadata,
+  applySiteSettings,
+  mergeSiteSettings,
+} from "./utils/siteSettings"
 import {
   getPortfolioProjects,
   getServiceCategories,
@@ -69,6 +73,31 @@ const legalRoutes: Record<string, LegalKind> = {
 
 function getLegalPath(pathname: string): LegalKind | null {
   return legalRoutes[pathname] ?? null
+}
+
+function isManagedPagePath(pathname: string): boolean {
+  return (
+    /^\/servicios\/([a-z0-9-]+)$/.test(pathname) ||
+    Boolean(getLegalPath(pathname)) ||
+    [
+      "/admin",
+      "/carrito",
+      "/carrito-servicios",
+      "/catalogo-servicios",
+      "/precios",
+      "/restablecer-contrasena",
+      "/tienda",
+    ].includes(pathname)
+  )
+}
+
+function applyAdminPageMetadata(): void {
+  applyPageMetadata({
+    title: "Administración | DigitalPyme",
+    description: "Panel privado de administración de DigitalPyme.",
+    canonicalPath: "/",
+    robots: "noindex, nofollow",
+  })
 }
 
 function PageLoading() {
@@ -284,9 +313,13 @@ export default function App() {
   }, [pendingReviewPreviews])
 
   useEffect(() => {
+    if (adminOpen) {
+      applyAdminPageMetadata()
+      return
+    }
     if (!servicePath && !storePath && !serviceCartPath && !pricingPath && !legalPath)
       applySiteSettings(siteSettings)
-  }, [servicePath, storePath, serviceCartPath, pricingPath, legalPath, siteSettings])
+  }, [adminOpen, servicePath, storePath, serviceCartPath, pricingPath, legalPath, siteSettings])
 
   const navigateToPath = (path: string) => {
     const destination = path
@@ -339,8 +372,11 @@ export default function App() {
     const applySettings = (settings: SiteSettings) => {
       const mergedSettings = mergeSiteSettings(settings)
       setSiteSettings(mergedSettings)
-      if (!servicePath && !storePath && !serviceCartPath && !pricingPath && !legalPath)
+      if (new URLSearchParams(window.location.search).get("admin") === "1") {
+        applyAdminPageMetadata()
+      } else if (!isManagedPagePath(window.location.pathname)) {
         applySiteSettings(mergedSettings)
+      }
     }
     const handleSettingsUpdate = (event: Event) => {
       const settings = (event as CustomEvent<SiteSettings>).detail

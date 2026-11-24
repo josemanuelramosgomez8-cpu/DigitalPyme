@@ -24,6 +24,7 @@ import {
   type StorePaymentOptions,
   type StoreShippingMethod,
 } from "./lib/api"
+import { applyPageMetadata } from "./utils/siteSettings"
 
 const CART_KEY = "digitalpyme.physical-store-cart.v1"
 
@@ -446,9 +447,35 @@ export default function PhysicalStore() {
   }, [session])
 
   useEffect(() => {
-    document.title = `${
-      screen === "confirmation" ? "Pedido confirmado" : "Tienda"
-    } | DigitalPyme`
+    const pageCopy: Record<Screen, { title: string; description: string }> = {
+      catalog: {
+        title: "Tienda en línea | DigitalPyme",
+        description:
+          "Explora productos para tu negocio y consulta las opciones de entrega disponibles en la tienda de DigitalPyme.",
+      },
+      cart: {
+        title: "Carrito de compras | DigitalPyme",
+        description: "Revisa los productos de tu carrito antes de continuar.",
+      },
+      auth: {
+        title: "Accede para continuar | DigitalPyme",
+        description: "Inicia sesión o crea una cuenta para continuar tu pedido.",
+      },
+      checkout: {
+        title: "Datos y pago | DigitalPyme",
+        description: "Completa los datos de entrega y pago de tu pedido.",
+      },
+      confirmation: {
+        title: "Pedido confirmado | DigitalPyme",
+        description: "Consulta el estado y el resumen de tu pedido.",
+      },
+    }
+    const isCatalog = screen === "catalog"
+    applyPageMetadata({
+      ...pageCopy[screen],
+      canonicalPath: isCatalog ? "/tienda" : window.location.pathname,
+      robots: isCatalog ? "index, follow" : "noindex, follow",
+    })
   }, [screen])
 
   useEffect(() => {

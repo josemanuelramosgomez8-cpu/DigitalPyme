@@ -9,6 +9,7 @@ import {
 import { serviceSlug } from "./constants/siteData"
 import { useCart } from "./context/CartContext"
 import Icon from "./components/common/Icon"
+import { applyPageMetadata } from "./utils/siteSettings"
 
 export { SERVICE_CART_KEY, addServicesToCart, readServiceCart, serviceImage }
 
@@ -83,9 +84,16 @@ export default function ServiceCart({
   }, [])
 
   useEffect(() => {
-    document.title = `${
-      cartPage ? "Carrito de servicios" : "Servicios"
-    } | DigitalPyme`
+    applyPageMetadata({
+      title: cartPage
+        ? "Carrito de servicios | DigitalPyme"
+        : "Catálogo de servicios digitales | DigitalPyme",
+      description: cartPage
+        ? "Revisa los servicios seleccionados antes de enviar tu solicitud de cotización a DigitalPyme."
+        : "Explora los servicios digitales de DigitalPyme para crear o hacer crecer tu negocio.",
+      canonicalPath: cartPage ? "/carrito-servicios" : "/catalogo-servicios",
+      robots: cartPage ? "noindex, follow" : "index, follow",
+    })
   }, [cartPage])
 
   const navigateCart = (showCart: boolean) => {

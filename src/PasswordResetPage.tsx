@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 
 import { resetClientPassword } from "./lib/api"
+import { applyPageMetadata } from "./utils/siteSettings"
 
 export default function PasswordResetPage() {
   const query = new URLSearchParams(window.location.search)
@@ -8,6 +9,15 @@ export default function PasswordResetPage() {
   const email = query.get("email") ?? ""
 
   const token = query.get("token") ?? ""
+
+  useEffect(() => {
+    applyPageMetadata({
+      title: "Restablecer contraseña | DigitalPyme",
+      description: "Restablece de forma segura la contraseña de tu cuenta.",
+      canonicalPath: "/restablecer-contrasena",
+      robots: "noindex, nofollow",
+    })
+  }, [])
 
   const [password, setPassword] = useState("")
 

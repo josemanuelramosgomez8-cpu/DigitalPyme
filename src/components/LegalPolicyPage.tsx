@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import type { LegalKind, SiteSettings } from "../lib/api"
 import { getLegalPolicy } from "./modals/LegalDialog"
+import { applyPageMetadata } from "../utils/siteSettings"
 
 export default function LegalPolicyPage({
   kind,
@@ -12,7 +13,11 @@ export default function LegalPolicyPage({
   const { title, body } = getLegalPolicy(settings, kind)
 
   useEffect(() => {
-    document.title = `${title} | DigitalPyme`
+    applyPageMetadata({
+      title: `${title} | DigitalPyme`,
+      description: `${title} de DigitalPyme. Consulta la información aplicable a clientes y usuarios de nuestros servicios.`,
+      canonicalPath: window.location.pathname,
+    })
   }, [title])
 
   return (

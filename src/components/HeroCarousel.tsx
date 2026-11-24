@@ -99,7 +99,7 @@ export function CurrencyToggle({
 }) {
   return (
     <div
-      className="inline-flex items-center rounded-full bg-white p-1 border-2 border-stone-200/90 shadow-md select-none"
+      className="hero-currency inline-flex items-center rounded-full bg-white p-1 border-2 border-stone-200/90 shadow-md select-none"
       role="group"
       aria-label="Selector de Moneda"
     >
@@ -180,12 +180,12 @@ export function ServiceTabs({
 
         return (
           <button
-            key={slide.id}
+            key={slide.categoryKey}
             type="button"
             role="tab"
             aria-selected={isActive}
             onClick={() => onSelectSlide(index)}
-            className={`shrink-0 px-4 py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition-all flex items-center gap-2 cursor-pointer shadow-sm ${
+            className={`hero-tab shrink-0 px-4 py-2.5 rounded-full text-xs sm:text-sm font-extrabold transition-all flex items-center gap-2 cursor-pointer shadow-sm ${
               isActive
                 ? "ring-2 ring-offset-2 ring-stone-400 scale-[1.02]"
                 : "bg-white hover:bg-stone-100 border border-stone-300/80 text-stone-700 hover:text-black"
@@ -293,7 +293,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
     <section
       id="inicio"
       aria-label="Banner principal de servicios y promociones"
-      className="relative w-full bg-[#f6f4ed]"
+      className="hero-carousel relative w-full bg-[#f6f4ed]"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
       onFocusCapture={() => setIsPaused(true)}
@@ -307,8 +307,8 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
       }}
     >
       {/* Top Header Row: Season Kicker & Single Currency Toggle Switch */}
-      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="hero-utility-bar w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-3 flex items-center justify-between gap-3">
+        <div className="hero-campaign-label flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-stone-700 font-sans">
             Plataformas Digitales PYME · Campaña 2026
@@ -324,7 +324,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
 
       {/* Main Full-Width Panoramic Banner (Edge-to-edge full section) */}
       <div
-        className="relative w-full overflow-hidden transition-all duration-700 shadow-md border-y border-stone-900/10 flex items-center min-h-[420px] lg:min-h-[460px]"
+        className="hero-banner relative w-full overflow-hidden transition-all duration-700 shadow-md border-y border-stone-900/10 flex items-center min-h-[420px] lg:min-h-[460px]"
         style={{ background: currentSlide.theme.bgGradient }}
       >
         {currentSlide.video && (
@@ -333,24 +333,12 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
               key={`background-${currentSlide.video}`}
               ref={backgroundVideoRef}
               src={currentSlide.video}
-              className="absolute inset-0 h-full w-full scale-105 object-cover object-center opacity-60 blur-sm"
+              className="hero-background-video absolute inset-0 h-full w-full scale-105 object-cover object-center opacity-60 blur-sm"
               muted
               loop
               playsInline
               preload="metadata"
               aria-hidden="true"
-            />
-            <video
-              key={`foreground-${currentSlide.video}`}
-              ref={foregroundVideoRef}
-              src={currentSlide.video}
-              className="absolute inset-0 h-full w-full object-contain object-center"
-              autoPlay
-              muted={videoMuted}
-              loop
-              playsInline
-              preload="metadata"
-              aria-label="Video de presentación de DigitalPyme"
             />
             <div
               className="absolute inset-0 z-10 bg-gradient-to-r from-[#102c2c]/90 via-[#102c2c]/55 to-[#102c2c]/20"
@@ -415,9 +403,9 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
         </button>
 
         {/* Centered Panoramic Content Grid */}
-        <div className="relative z-20 w-full max-w-7xl mx-auto px-6 sm:px-12 lg:px-16 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div className="hero-content-grid relative z-20 w-full max-w-7xl mx-auto px-6 sm:px-12 lg:px-16 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Left Column: Headline, Badge, Subtitle, CTA + Dynamic Price */}
-          <div className="lg:col-span-7 flex flex-col justify-center space-y-4">
+          <div key={activeSlide} className="hero-slide-copy lg:col-span-7 flex flex-col justify-center space-y-4">
             {/* Campaign Badge Pill */}
             <div className="flex items-center gap-2">
               <span
@@ -433,7 +421,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
             </div>
 
             {/* Contundent Headline */}
-            <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold text-white leading-[1.12] tracking-tight">
+            <h1 className="hero-headline text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold text-white leading-[1.12] tracking-tight">
               {currentSlide.headlinePrefix}{" "}
               <span className={currentSlide.theme.tagColor}>
                 {currentSlide.headlineHighlight}
@@ -447,7 +435,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
             </p>
 
             {/* Action Area: Single Prominent CTA + Dynamic Price Tag */}
-            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
+            <div className="hero-actions pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
               {/* ONE Large Primary CTA Button */}
               <button
                 type="button"
@@ -457,7 +445,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
                     `Interés en ${currentSlide.tabLabel} (${currency}) - Inversión: ${activePrice}`,
                   )
                 }
-                className={`px-8 py-3.5 rounded-full text-base font-black shadow-xl transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer flex items-center justify-center gap-2 ${currentSlide.theme.ctaBg}`}
+                className={`hero-cta px-8 py-3.5 rounded-full text-base font-black shadow-xl transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer flex items-center justify-center gap-2 ${currentSlide.theme.ctaBg}`}
               >
                 <svg
                   className="w-5 h-5"
@@ -477,7 +465,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
               </button>
 
               {/* Clean Dynamic Price Pill */}
-              <div className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-black/40 border border-white/20 backdrop-blur-md text-white font-extrabold text-sm sm:text-base shadow-md self-start sm:self-auto">
+              <div className="hero-price inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-full bg-black/40 border border-white/20 backdrop-blur-md text-white font-extrabold text-sm sm:text-base shadow-md self-start sm:self-auto">
                 <span className="text-stone-300 font-medium text-xs">
                   Inversión:
                 </span>
@@ -489,8 +477,43 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
           </div>
 
           {/* Right Column: Device Showcase (Laptop with Payment Gateways) */}
-          <div className="lg:col-span-5 flex items-center justify-center">
-            {!currentSlide.video && (
+          <div
+            key={`media-${activeSlide}`}
+            className="hero-media-column lg:col-span-5 flex items-center justify-center"
+          >
+            {currentSlide.video ? (
+              <div
+                className="hero-video-device"
+                role="group"
+                aria-label="Video de presentación de DigitalPyme"
+              >
+                <div className="hero-video-browser" aria-hidden="true">
+                  <span className="hero-browser-dots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span>digitalpyme.pe</span>
+                  <span className="hero-browser-spacer" />
+                </div>
+                <div className="hero-video-screen">
+                  <video
+                    key={`foreground-${currentSlide.video}`}
+                    ref={foregroundVideoRef}
+                    src={currentSlide.video}
+                    className="hero-video-player"
+                    autoPlay
+                    muted={videoMuted}
+                    loop
+                    playsInline
+                    preload="metadata"
+                    aria-label="Video de presentación de DigitalPyme"
+                  />
+                  <span className="hero-video-tag">{currentSlide.deviceTag}</span>
+                </div>
+                <div className="hero-device-foot" aria-hidden="true" />
+              </div>
+            ) : (
               <HeroServiceMockup
                 slide={currentSlide}
                 onQuote={onQuote}
@@ -515,8 +538,8 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
                 aria-label={`Ir al banner ${index + 1}`}
                 className={`transition-all cursor-pointer ${
                   isActive
-                    ? "w-7 h-2 rounded-full bg-white shadow-md"
-                    : "w-2 h-2 rounded-full bg-white/50 hover:bg-white/80"
+                    ? "hero-pagination-dot w-7 h-2 rounded-full bg-white shadow-md"
+                    : "hero-pagination-dot w-2 h-2 rounded-full bg-white/50 hover:bg-white/80"
                 }`}
                 style={{ backgroundColor: isActive ? "#ffffff" : "rgba(255, 255, 255, 0.5)" }}
               />
@@ -528,7 +551,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
           <button
             type="button"
             onClick={toggleVideoSound}
-            className="absolute bottom-3 right-3 sm:right-6 z-30 h-9 px-3 rounded-full bg-black/55 text-white border border-white/40 backdrop-blur-md flex items-center gap-2 text-xs font-bold hover:bg-black/75 transition-colors cursor-pointer"
+            className="hero-sound-control absolute bottom-3 right-3 sm:right-6 z-30 h-9 px-3 rounded-full bg-black/55 text-white border border-white/40 backdrop-blur-md flex items-center gap-2 text-xs font-bold hover:bg-black/75 transition-colors cursor-pointer"
             aria-label={
               videoMuted
                 ? "Activar sonido del video"
@@ -575,7 +598,7 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
       </div>
 
       {/* Bottom Horizontal Service Tabs (Pestañas Inferiores de Servicios) */}
-      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="hero-tabs-row w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
         <ServiceTabs
           slides={HERO_SLIDES}
           activeSlide={activeSlide}
