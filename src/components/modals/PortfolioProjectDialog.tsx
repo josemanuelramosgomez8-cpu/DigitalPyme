@@ -103,7 +103,9 @@ export default function PortfolioProjectDialog({
                 Concepto visual; no es un proyecto de cliente.
               </span>
             )}
-            {isSample && (
+            {isSample &&
+              (project.imagen.includes("images.unsplash.com") ||
+                project.imagen_alt?.toLowerCase().includes("unsplash")) && (
               <span className="project-detail-photo-note">
                 Fotografía ilustrativa de Unsplash.
               </span>

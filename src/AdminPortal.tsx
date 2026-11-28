@@ -6,6 +6,10 @@ import AdminLogistics from "./AdminLogistics"
 
 import AdminServiceStock from "./AdminServiceStock"
 
+import AdminServiceCartSessions from "./AdminServiceCartSessions"
+
+import ProjectFulfillmentCard from "./ProjectFulfillmentCard"
+
 import {
   adminLogin,
   adminLogout,
@@ -42,6 +46,8 @@ import {
   updateAdminSiteSettings,
   type AdminCatalogType,
   type AdminDashboard,
+  type AdminDashboardProject,
+  type AdminDashboardStockAlert,
   type AdminLead,
   type AdminPayment,
   type AdminProject,
@@ -61,7 +67,7 @@ import {
   SESSION_EXPIRED_EVENT,
 } from "./lib/api"
 
-type AdminTab = "resumen" | "solicitudes" | "clientes" | "proyectos" | "agenda" | "pagos" | "logistica" | "stock-servicios" | "catalogos" | "configuracion"
+type AdminTab = "resumen" | "solicitudes" | "clientes" | "proyectos" | "agenda" | "pagos" | "logistica" | "stock-servicios" | "carritos-servicios" | "catalogos" | "configuracion"
 
 type CatalogItem = ApiService | ApiPortfolioProject | ApiTestimonial & {
   id: number
@@ -74,6 +80,14 @@ type ServiceFilterDraft = {
   priority: string
   standardization: string
   availability: string
+}
+
+const projectStatusLabels: Record<string, string> = {
+  planificacion: "Pedido recibido",
+  en_progreso: "Preparando servicio",
+  revision: "Entrega para revisar",
+  completado: "Servicio entregado",
+  pausado: "En pausa",
 }
 
 const servicePriorityLabels: Record<NonNullable<ServicePlanning["prioridad"]>, string> = {
@@ -149,6 +163,8 @@ const tabs: { id: AdminTab; label: string; icon: string }[] = [
   { id: "logistica", label: "Logística", icon: "file" },
 
   { id: "stock-servicios", label: "Stock servicios", icon: "file" },
+
+  { id: "carritos-servicios", label: "Cotizaciones pendientes", icon: "file" },
 
   { id: "catalogos", label: "Catálogos", icon: "file" },
 
@@ -397,6 +413,16 @@ function AdminPortal({
 
   const [expandedLeadId, setExpandedLeadId] = useState<number | null>(null)
 
+  const [clientAccessEmailLeadId, setClientAccessEmailLeadId] = useState<
+    number | null
+  >(null)
+
+  const [clientAccessEmail, setClientAccessEmail] = useState("")
+
+  const [creatingClientAccessId, setCreatingClientAccessId] = useState<
+    number | null
+  >(null)
+
   const [quoteDraft, setQuoteDraft] = useState({
     servicio: "",
     descripcion: "",
@@ -428,6 +454,8 @@ function AdminPortal({
   const [loading, setLoading] = useState(false)
 
   const [loginBusy, setLoginBusy] = useState(false)
+
+  const [logoutBusy, setLogoutBusy] = useState(false)
 
   const [error, setError] = useState("")
 
@@ -464,24 +492,28 @@ function AdminPortal({
     setLoading(true)
 
     setError("")
+    if (activeTab === "resumen") {
+      setDashboard(null)
+      setProjectCapacity(null)
+    }
 
     try {
       if (activeTab === "resumen") {
-        const [metrics, capacity, loadedLeads] = await Promise.all([
-          getAdminDashboard(session.token, month),
-
-          getAdminProjectCapacity(session.token, month),
-
-          getAdminLeads(session.token),
-        ])
+        const metrics = await getAdminDashboard(session.token, month)
 
         setDashboard(metrics)
 
-        setProjectCapacity(capacity)
-
-        setCapacityDraft(String(capacity.capacity))
-
-        setLeads(loadedLeads)
+        try {
+          const capacity = await getAdminProjectCapacity(session.token, month)
+          setProjectCapacity(capacity)
+          setCapacityDraft(String(capacity.capacity))
+        } catch (capacityError) {
+          setError(
+            capacityError instanceof Error
+              ? capacityError.message
+              : "No se pudo cargar la capacidad mensual de proyectos.",
+          )
+        }
       }
 
       if (activeTab === "solicitudes")
@@ -591,8 +623,9 @@ function AdminPortal({
   }
 
   const logout = async () => {
-    if (!session) return
+    if (!session || logoutBusy) return
 
+    setLogoutBusy(true)
     setError("")
 
     try {
@@ -605,6 +638,8 @@ function AdminPortal({
           ? logoutError.message
           : "No se pudo cerrar la sesión.",
       )
+    } finally {
+      setLogoutBusy(false)
     }
   }
 
@@ -694,6 +729,38 @@ function AdminPortal({
       "Cotización creada.",
       "solicitudes",
     )
+  }
+
+  const createClientAccess = async (lead: AdminLead, email: string) => {
+    if (!session || creatingClientAccessId === lead.id) return
+
+    const accountEmail = email.trim()
+    if (!accountEmail) return
+
+    if (
+      !window.confirm(
+        `¿Crear el acceso de cliente para ${accountEmail}?`,
+      )
+    )
+      return
+
+    setCreatingClientAccessId(lead.id)
+    const completed = await runAction(
+      () =>
+        convertAdminLeadToClient(
+          session.token,
+          lead.id,
+          lead.email?.trim() ? undefined : accountEmail,
+        ),
+      "Acceso de cliente creado. Abre la pestaña Clientes para asignar una contraseña segura.",
+      "solicitudes",
+    )
+    setCreatingClientAccessId(null)
+
+    if (completed) {
+      setClientAccessEmailLeadId(null)
+      setClientAccessEmail("")
+    }
   }
 
   const changeQuoteStatus = async (
@@ -813,6 +880,27 @@ function AdminPortal({
         )
 
         receiptEmailSent = updated.receipt_email_sent
+        setProjects((items) =>
+          items.map((project) =>
+            project.id !== updated.project_id
+              ? project
+              : {
+                  ...project,
+                  payments: [
+                    ...(project.payments ?? []).filter(
+                      (item) => item.id !== updated.id,
+                    ),
+                    {
+                      id: updated.id,
+                      amount: updated.amount,
+                      currency: updated.currency,
+                      status: updated.status,
+                      method: updated.method,
+                    },
+                  ],
+                },
+          ),
+        )
       },
       "Pago verificado y recibo generado.",
       "pagos",
@@ -1144,8 +1232,7 @@ function AdminPortal({
     })
     .join(", ")
 
-  const recentLeads = [...leads]
-
+  const recentLeads = [...(dashboard?.solicitudes_recientes ?? [])]
     .sort(
       (first, second) =>
         new Date(second.created_at).getTime() -
@@ -1153,6 +1240,102 @@ function AdminPortal({
     )
 
     .slice(0, 4)
+
+  const dashboardActions = [
+    {
+      key: "solicitud",
+      label: "Solicitud",
+      tab: "solicitudes" as AdminTab,
+      icon: "＋",
+      matches: ["solicitud", "lead"],
+    },
+    {
+      key: "cliente",
+      label: "Cliente",
+      tab: "clientes" as AdminTab,
+      icon: "♙",
+      matches: ["cliente", "client"],
+    },
+    {
+      key: "cotizacion",
+      label: "Cotización",
+      tab: "solicitudes" as AdminTab,
+      icon: "▤",
+      matches: ["cotizacion", "quote"],
+    },
+    {
+      key: "proyecto",
+      label: "Proyecto",
+      tab: "proyectos" as AdminTab,
+      icon: "✦",
+      matches: ["proyecto", "project"],
+    },
+    {
+      key: "pagos",
+      label: "Pagos",
+      tab: "pagos" as AdminTab,
+      icon: "S/",
+      matches: ["pago", "payment"],
+    },
+  ].map((quickAction) => {
+    const serverActions = Array.isArray(dashboard?.acciones_rapidas)
+      ? dashboard.acciones_rapidas
+      : []
+    const serverAction = serverActions.find((action) => {
+      const description =
+        typeof action === "string"
+          ? action
+          : Object.values(action ?? {}).filter(Boolean).join(" ")
+      const normalized = description.toLocaleLowerCase("es-PE")
+      return quickAction.matches.some((match) => normalized.includes(match))
+    })
+
+    return {
+      ...quickAction,
+      label:
+        typeof serverAction === "object" &&
+        serverAction !== null &&
+        (serverAction.label || serverAction.nombre || serverAction.titulo)
+          ? serverAction.label || serverAction.nombre || serverAction.titulo!
+          : quickAction.label,
+    }
+  })
+
+  const formatDashboardDate = (date: string | null | undefined) => {
+    if (!date) return "Fecha por confirmar"
+    const dateOnly = date.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+    const parsedDate = dateOnly
+      ? new Date(
+        Number(dateOnly[1]),
+        Number(dateOnly[2]) - 1,
+        Number(dateOnly[3]),
+      )
+      : new Date(date)
+    if (Number.isNaN(parsedDate.getTime())) return date
+    return new Intl.DateTimeFormat("es-PE", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    })
+      .format(parsedDate)
+      .replace(/\./g, "")
+  }
+
+  const dashboardProjectName = (project: AdminDashboardProject) =>
+    project.nombre || "Proyecto sin nombre"
+
+  const dashboardClientName = (project: AdminDashboardProject) =>
+    typeof project.cliente === "string"
+      ? project.cliente
+      : project.cliente?.nombre || "Cliente sin nombre"
+
+  const stockAlertName = (alert: AdminDashboardStockAlert) =>
+    alert.nombre || alert.producto || "Producto"
+
+  const incomeVariation = Number(dashboard?.variacion_ingresos_porcentaje)
+  const incomeVariationLabel = Number.isFinite(incomeVariation)
+    ? `${incomeVariation > 0 ? "+" : ""}${incomeVariation.toLocaleString("es-PE", { maximumFractionDigits: 1 })}%`
+    : "Sin variación registrada"
 
   const serviceItems = catalogItems.filter(isServiceCatalogItem)
   const servicePlanningAlerts = serviceItems.filter(
@@ -1239,8 +1422,13 @@ function AdminPortal({
               {session.usuario.email}
             </p>
           </div>
-          <button type="button" onClick={() => void logout()}>
-            Cerrar sesión
+          <button
+            className="admin-logout-button"
+            type="button"
+            disabled={logoutBusy}
+            onClick={() => void logout()}
+          >
+            {logoutBusy ? "Cerrando sesión..." : "Cerrar sesión"}
           </button>
           <button type="button" onClick={onClose}>
             Volver al sitio
@@ -1259,6 +1447,14 @@ function AdminPortal({
           </button>
           <div>
             <span>{session.usuario.name}</span>
+            <button
+              className="mobile-admin-logout"
+              type="button"
+              disabled={logoutBusy}
+              onClick={() => void logout()}
+            >
+              {logoutBusy ? "Cerrando..." : "Cerrar sesión"}
+            </button>
           </div>
         </header>
         <div className="portal-content">
@@ -1288,8 +1484,43 @@ function AdminPortal({
           {notice && <p className="form-status success">{notice}</p>}
           {loading && <p>Cargando información...</p>}
 
+          {tab === "resumen" && !dashboard && (
+            <section className="portal-panel admin-dashboard-empty" aria-live="polite">
+              {loading ? (
+                <p>Cargando el resumen del panel...</p>
+              ) : error ? (
+                <>
+                  <h2>No se pudo cargar el resumen</h2>
+                  <p>Revisa tu conexión e inténtalo nuevamente.</p>
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    onClick={() => void refresh("resumen")}
+                  >
+                    Reintentar
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h2>Resumen no disponible</h2>
+                  <p>Actualiza para consultar los datos administrativos.</p>
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    onClick={() => void refresh("resumen")}
+                  >
+                    Cargar resumen
+                  </button>
+                </>
+              )}
+            </section>
+          )}
+
           {tab === "resumen" && dashboard && (
             <>
+              <p className="admin-dashboard-period">
+                Datos del periodo: <strong>{dashboard.periodo}</strong>
+              </p>
               <div className="admin-dashboard-kpis">
                 <article className="admin-kpi-card admin-kpi-featured">
                   <div>
@@ -1299,29 +1530,210 @@ function AdminPortal({
                   <strong>
                     S/ {formatCurrency(dashboard.ingresos_confirmados)}
                   </strong>
-                  <p>Pagos verificados en el sistema</p>
+                  <p>Variación del periodo: {incomeVariationLabel}</p>
                 </article>
                 <article className="admin-kpi-card">
                   <span className="card-label">Solicitudes nuevas</span>
                   <strong>{dashboard.leads_nuevos}</strong>
-                  <p>{dashboard.leads_total} solicitudes recibidas</p>
+                  <p>Solicitudes recibidas en el periodo</p>
                 </article>
                 <article className="admin-kpi-card">
-                  <span className="card-label">Proyectos en progreso</span>
+                  <span className="card-label">Proyectos activos</span>
                   <strong>{dashboard.proyectos_en_progreso}</strong>
-                  <p>{dashboard.proyectos_total} proyectos en total</p>
+                  <p>{dashboard.proyectos_vencidos.length} vencidos</p>
                 </article>
                 <article className="admin-kpi-card">
-                  <span className="card-label">Pagos por verificar</span>
-                  <strong>{dashboard.pagos_por_verificar}</strong>
-                  <p>
-                    {dashboard.cotizaciones_pendientes} cotizaciones por
-                    responder
-                  </p>
+                  <span className="card-label">Pagos pendientes</span>
+                  <strong>{dashboard.pagos_pendientes}</strong>
+                  <p>{dashboard.cotizaciones_pendientes} cotizaciones pendientes</p>
                 </article>
               </div>
 
-              <div className="admin-dashboard-grid">
+              <section className="portal-panel admin-dashboard-quick-actions">
+                <div className="panel-head">
+                  <div>
+                    <h2>Accesos rápidos</h2>
+                    <p>Ve directamente a las tareas administrativas.</p>
+                  </div>
+                </div>
+                <div className="admin-quick-action-list">
+                  {dashboardActions.map((action) => (
+                    <button
+                      key={action.key}
+                      type="button"
+                      onClick={() => setTab(action.tab)}
+                    >
+                      <span aria-hidden="true">{action.icon}</span>
+                      {action.label}
+                      <i aria-hidden="true">→</i>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <div className="admin-dashboard-list-grid">
+                <section className="portal-panel admin-dashboard-list-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Próximas entregas</h2>
+                      <p>Proyectos con fecha de entrega cercana.</p>
+                    </div>
+                    <button type="button" onClick={() => setTab("proyectos")}>
+                      Ver proyectos →
+                    </button>
+                  </div>
+                  {dashboard.proximas_entregas.length === 0 ? (
+                    <div className="admin-dashboard-list-empty">
+                      <p>No hay entregas próximas para este periodo.</p>
+                      <button type="button" onClick={() => setTab("proyectos")}>
+                        Ver proyectos
+                      </button>
+                    </div>
+                  ) : (
+                    dashboard.proximas_entregas.map((project) => (
+                      <article
+                        className="admin-dashboard-record"
+                        key={project.id}
+                      >
+                        <span className="admin-record-icon">↗</span>
+                        <div>
+                          <strong>{dashboardProjectName(project)}</strong>
+                          <small>{dashboardClientName(project)}</small>
+                        </div>
+                        <span>{formatDashboardDate(project.fecha_entrega)}</span>
+                      </article>
+                    ))
+                  )}
+                </section>
+
+                <section className="portal-panel admin-dashboard-list-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Proyectos vencidos</h2>
+                      <p>Entregas que requieren seguimiento.</p>
+                    </div>
+                    <button type="button" onClick={() => setTab("proyectos")}>
+                      Gestionar →
+                    </button>
+                  </div>
+                  {dashboard.proyectos_vencidos.length === 0 ? (
+                    <div className="admin-dashboard-list-empty">
+                      <p>No hay proyectos vencidos.</p>
+                      <button type="button" onClick={() => setTab("proyectos")}>
+                        Ver proyectos
+                      </button>
+                    </div>
+                  ) : (
+                    dashboard.proyectos_vencidos.map((project) => (
+                      <article
+                        className="admin-dashboard-record overdue"
+                        key={project.id}
+                      >
+                        <span className="admin-record-icon">!</span>
+                        <div>
+                          <strong>{dashboardProjectName(project)}</strong>
+                          <small>{dashboardClientName(project)}</small>
+                        </div>
+                        <span>{formatDashboardDate(project.fecha_entrega)}</span>
+                      </article>
+                    ))
+                  )}
+                </section>
+              </div>
+
+              <section className="portal-panel admin-recent-leads">
+                <div className="panel-head">
+                  <div>
+                    <h2>Solicitudes recientes</h2>
+                    <p>Últimos contactos recibidos desde la web.</p>
+                  </div>
+                  <button type="button" onClick={() => setTab("solicitudes")}>
+                    Ver solicitudes →
+                  </button>
+                </div>
+                {recentLeads.length === 0 ? (
+                  <div className="admin-dashboard-list-empty">
+                    <p>Aún no hay solicitudes recientes.</p>
+                    <button type="button" onClick={() => setTab("solicitudes")}>
+                      Abrir solicitudes
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="admin-lead-table-head">
+                      <span>Cliente</span>
+                      <span>Servicio</span>
+                      <span>Fecha</span>
+                      <span>Estado</span>
+                    </div>
+                    {recentLeads.map((lead) => (
+                      <div className="admin-lead-table-row" key={lead.id}>
+                        <span className="admin-lead-name">
+                          <i>{lead.nombre.slice(0, 1).toUpperCase()}</i>
+                          <b>
+                            {lead.nombre}
+                            <small>
+                              {lead.email ?? lead.telefono ?? "Sin contacto"}
+                            </small>
+                          </b>
+                        </span>
+                        <span>{lead.servicio}</span>
+                        <span>{formatDashboardDate(lead.created_at)}</span>
+                        <span
+                          className={`admin-lead-status status-${lead.estado}`}
+                        >
+                          {leadStatusLabels[lead.estado]}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </section>
+
+              <div className="admin-dashboard-list-grid">
+                <section className="portal-panel admin-dashboard-list-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Próximas reservas</h2>
+                      <p>{dashboard.reservas_del_mes} reservas este mes.</p>
+                    </div>
+                    <button type="button" onClick={() => setTab("agenda")}>
+                      Abrir agenda →
+                    </button>
+                  </div>
+                  {dashboard.proximas_reservas.length === 0 ? (
+                    <div className="admin-dashboard-list-empty">
+                      <p>No hay próximas reservas.</p>
+                      <button type="button" onClick={() => setTab("agenda")}>
+                        Consultar agenda
+                      </button>
+                    </div>
+                  ) : (
+                    dashboard.proximas_reservas.map((reservation) => (
+                      <article
+                        className="admin-dashboard-record"
+                        key={reservation.id}
+                      >
+                        <span className="admin-record-icon">▣</span>
+                        <div>
+                          <strong>{reservation.nombre}</strong>
+                          <small>
+                            {reservation.email ??
+                              reservation.telefono ??
+                              "Sin contacto"}
+                          </small>
+                        </div>
+                        <span>
+                          {formatDashboardDate(
+                            reservation.slot?.date ?? reservation.fecha ?? null,
+                          )}{" "}
+                          · {reservation.slot?.time ?? reservation.hora ?? ""}
+                        </span>
+                      </article>
+                    ))
+                  )}
+                </section>
+
                 <section className="portal-panel admin-dashboard-chart-panel">
                   <div className="panel-head">
                     <div>
@@ -1329,13 +1741,16 @@ function AdminPortal({
                       <p>Distribución actual de los proyectos de clientes.</p>
                     </div>
                     <span className="admin-chart-total">
-                      {dashboard.proyectos_total} en total
+                      {projectStatusTotal} en total
                     </span>
                   </div>
                   {projectStatusTotal === 0 ? (
                     <div className="admin-chart-empty">
                       <span>✦</span>
                       <p>Aún no hay proyectos para mostrar.</p>
+                      <button type="button" onClick={() => setTab("proyectos")}>
+                        Ver proyectos
+                      </button>
                     </div>
                   ) : (
                     <div className="admin-status-chart">
@@ -1362,102 +1777,111 @@ function AdminPortal({
                     </div>
                   )}
                 </section>
-
-                <section className="portal-panel admin-operations-panel">
-                  <div className="panel-head">
-                    <div>
-                      <h2>Resumen de operación</h2>
-                      <p>Indicadores del mes seleccionado.</p>
-                    </div>
-                  </div>
-                  <div className="admin-operation-item">
-                    <span className="admin-operation-icon">
-                      <span>▣</span>
-                    </span>
-                    <p>
-                      <b>Reservas de agenda</b>
-                      <small>Este mes</small>
-                    </p>
-                    <strong>{dashboard.reservas_del_mes}</strong>
-                  </div>
-                  <div className="admin-operation-item">
-                    <span className="admin-operation-icon">
-                      <span>↻</span>
-                    </span>
-                    <p>
-                      <b>Rotación de inventario</b>
-                      <small>
-                        {dashboard.inventario?.productos_bajo_reorden ?? 0} bajo
-                        reorden ·{" "}
-                        {dashboard.inventario?.productos_agotados ?? 0} agotados
-                      </small>
-                    </p>
-                    <strong>
-                      {dashboard.inventario?.rotacion.toFixed(2) ?? "0.00"}x
-                    </strong>
-                  </div>
-                  <div className="admin-operation-item">
-                    <span className="admin-operation-icon">
-                      <span>▤</span>
-                    </span>
-                    <p>
-                      <b>Cupos disponibles</b>
-                      <small>
-                        {projectCapacity?.reserved ?? 0} reservados este mes
-                      </small>
-                    </p>
-                    <strong>{projectCapacity?.available ?? 0}</strong>
-                  </div>
-                </section>
               </div>
 
-              <section className="portal-panel admin-recent-leads">
-                <div className="panel-head">
-                  <div>
-                    <h2>Solicitudes recientes</h2>
-                    <p>Últimos contactos recibidos desde la web.</p>
-                  </div>
-                  <button type="button" onClick={() => setTab("solicitudes")}>
-                    Ver solicitudes →
-                  </button>
-                </div>
-                {recentLeads.length === 0 ? (
-                  <p>Aún no hay solicitudes para mostrar.</p>
-                ) : (
-                  <>
-                    <div className="admin-lead-table-head">
-                      <span>Cliente</span>
-                      <span>Servicio</span>
-                      <span>Fecha</span>
-                      <span>Estado</span>
+              <div className="admin-dashboard-list-grid admin-dashboard-alerts">
+                <section className="portal-panel admin-dashboard-list-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Alertas de stock</h2>
+                      <p>Productos que requieren reposición o seguimiento.</p>
                     </div>
-                    {recentLeads.map((lead) => (
-                      <div className="admin-lead-table-row" key={lead.id}>
-                        <span className="admin-lead-name">
-                          <i>{lead.nombre.slice(0, 1).toUpperCase()}</i>
-                          <b>
-                            {lead.nombre}
-                            <small>
-                              {lead.email ?? lead.telefono ?? "Sin contacto"}
-                            </small>
-                          </b>
-                        </span>
-                        <span>{lead.servicio}</span>
-                        <span>
-                          {new Date(lead.created_at).toLocaleDateString(
-                            "es-PE",
-                          )}
-                        </span>
-                        <span
-                          className={`admin-lead-status status-${lead.estado}`}
+                    <button
+                      type="button"
+                      onClick={() => setTab("stock-servicios")}
+                    >
+                      Ver inventario →
+                    </button>
+                  </div>
+                  {dashboard.inventario.alertas.length === 0 ? (
+                    <div className="admin-dashboard-list-empty">
+                      <p>No hay alertas de stock.</p>
+                      <button
+                        type="button"
+                        onClick={() => setTab("stock-servicios")}
+                      >
+                        Ver inventario
+                      </button>
+                    </div>
+                  ) : (
+                    dashboard.inventario.alertas.map((alert) => {
+                      const stock =
+                        alert.stock_actual ??
+                        alert.cantidad_disponible ??
+                        alert.stock
+                      const minimum =
+                        alert.stock_minimo ??
+                        alert.cantidad_minima ??
+                        alert.punto_reorden
+                      return (
+                        <article
+                          className="admin-dashboard-record overdue"
+                          key={alert.id}
                         >
-                          {leadStatusLabels[lead.estado]}
-                        </span>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </section>
+                          <span className="admin-record-icon">!</span>
+                          <div>
+                            <strong>{stockAlertName(alert)}</strong>
+                            <small>
+                              {stock != null
+                                ? `${stock} disponibles`
+                                : "Stock bajo"}
+                              {minimum != null ? ` · mínimo ${minimum}` : ""}
+                            </small>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTab("stock-servicios")}
+                          >
+                            Revisar
+                          </button>
+                        </article>
+                      )
+                    })
+                  )}
+                </section>
+
+                <section className="portal-panel admin-dashboard-list-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Pagos por verificar</h2>
+                      <p>
+                        {dashboard.pagos_pendientes} pagos pendientes en total.
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => setTab("pagos")}>
+                      Revisar pagos →
+                    </button>
+                  </div>
+                  {dashboard.pagos_por_verificar === 0 ? (
+                    <div className="admin-dashboard-list-empty">
+                      <p>No hay pagos por verificar.</p>
+                      <button type="button" onClick={() => setTab("pagos")}>
+                        Abrir pagos
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="admin-payment-alert">
+                      <span className="admin-record-icon">S/</span>
+                      <p>
+                        <strong>{dashboard.pagos_por_verificar}</strong>
+                        <small>
+                          {dashboard.pagos_por_verificar === 1
+                            ? "pago requiere"
+                            : "pagos requieren"}{" "}
+                          revisión
+                        </small>
+                      </p>
+                      <button
+                        className="button button-secondary"
+                        type="button"
+                        onClick={() => setTab("pagos")}
+                      >
+                        Gestionar
+                      </button>
+                    </div>
+                  )}
+                </section>
+              </div>
 
               {projectCapacity && (
                 <div className="portal-panel admin-capacity-panel">
@@ -1582,33 +2006,73 @@ function AdminPortal({
                   >
                     {expandedLeadId === lead.id ? "Cerrar" : "Cotizaciones"}
                   </button>
-                  {!lead.client && lead.email && (
-                    <button
-                      className="button button-secondary"
-                      type="button"
-                      onClick={() => {
-                        if (
-                          !session ||
-                          !window.confirm(
-                            `¿Crear el acceso de cliente para ${lead.email}?`,
-                          )
-                        )
-                          return
+                  {!lead.client && (
+                    <>
+                      <button
+                        className="button button-secondary"
+                        type="button"
+                        disabled={creatingClientAccessId === lead.id}
+                        onClick={() => {
+                          if (lead.email?.trim()) {
+                            void createClientAccess(lead, lead.email)
+                            return
+                          }
 
-                        void runAction(
-                          async () => {
-                            await convertAdminLeadToClient(
-                              session.token,
-                              lead.id,
-                            )
-                          },
-                          "Acceso de cliente creado. Abre la pestaña Clientes para asignar una contraseña segura.",
-                          "solicitudes",
-                        )
-                      }}
-                    >
-                      Crear acceso cliente
-                    </button>
+                          setError("")
+                          setNotice("")
+                          setClientAccessEmailLeadId(lead.id)
+                          setClientAccessEmail("")
+                        }}
+                      >
+                        {creatingClientAccessId === lead.id
+                          ? "Creando acceso..."
+                          : "Crear acceso cliente"}
+                      </button>
+                      {clientAccessEmailLeadId === lead.id && (
+                        <form
+                          className="admin-client-access-form"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            void createClientAccess(lead, clientAccessEmail)
+                          }}
+                        >
+                          <label htmlFor={`client-access-email-${lead.id}`}>
+                            La solicitud no tiene correo. Ingresa el correo del
+                            cliente para crear su acceso.
+                          </label>
+                          <input
+                            id={`client-access-email-${lead.id}`}
+                            type="email"
+                            autoComplete="email"
+                            maxLength={255}
+                            required
+                            value={clientAccessEmail}
+                            onChange={(event) =>
+                              setClientAccessEmail(event.target.value)
+                            }
+                          />
+                          <button
+                            className="button"
+                            type="submit"
+                            disabled={creatingClientAccessId === lead.id}
+                          >
+                            {creatingClientAccessId === lead.id
+                              ? "Creando..."
+                              : "Continuar"}
+                          </button>
+                          <button
+                            className="button button-secondary"
+                            type="button"
+                            onClick={() => {
+                              setClientAccessEmailLeadId(null)
+                              setClientAccessEmail("")
+                            }}
+                          >
+                            Cancelar
+                          </button>
+                        </form>
+                      )}
+                    </>
                   )}
                   {lead.client && (
                     <span className="form-status success">
@@ -1831,106 +2295,124 @@ function AdminPortal({
                 <div>
                   <h2>Proyectos de clientes</h2>
                   <p>
-                    Actualiza el estado y el progreso visible en el portal del
-                    cliente.
+                    Gestiona la recepción, preparación, revisión y entrega de
+                    los servicios.
                   </p>
                 </div>
               </div>
               {projects.length === 0 && <p>No hay proyectos registrados.</p>}
               {projects.map((project) => (
-                <div className="payment-row" key={project.id}>
-                  <span>
-                    <span aria-hidden="true">◆</span>
-                  </span>
-                  <p>
-                    <b>{project.nombre}</b>
-                    {project.client?.nombre ?? "Cliente"}
-                    {project.client?.empresa
-                      ? ` · ${project.client.empresa}`
-                      : ""}
-                  </p>
-                  <strong>{project.progreso}%</strong>
-                  <select
-                    aria-label={`Estado proyecto ${project.nombre}`}
-                    value={project.estado}
-                    onChange={(event) => {
-                      if (!session) return
+                <article className="admin-project-entry" key={project.id}>
+                  <div className="payment-row">
+                    <span>
+                      <span aria-hidden="true">◆</span>
+                    </span>
+                    <p>
+                      <b>{project.nombre}</b>
+                      {project.cotizacion?.servicio
+                        ? `${project.cotizacion.servicio} · `
+                        : ""}
+                      {project.client?.nombre ?? "Cliente"}
+                      {project.client?.empresa
+                        ? ` · ${project.client.empresa}`
+                        : ""}
+                    </p>
+                    <strong>{project.progreso}%</strong>
+                    <select
+                      aria-label={`Estado proyecto ${project.nombre}`}
+                      value={project.estado}
+                      onChange={(event) => {
+                        if (!session) return
 
-                      void runAction(
-                        async () => {
-                          const updated = await updateAdminProject(
-                            session.token,
-                            project.id,
-                            {
-                              estado: event.target.value,
+                        void runAction(
+                          async () => {
+                            const updated = await updateAdminProject(
+                              session.token,
+                              project.id,
+                              {
+                                estado: event.target.value,
 
-                              progreso: project.progreso,
-                            },
-                          )
+                                progreso: project.progreso,
+                              },
+                            )
+
+                            setProjects((items) =>
+                              items.map((item) =>
+                                item.id === updated.id ? updated : item,
+                              ),
+                            )
+                          },
+                          "Estado del proyecto actualizado.",
+                          "proyectos",
+                        )
+                      }}
+                    >
+                      {[
+                        "planificacion",
+                        "en_progreso",
+                        "revision",
+                        "completado",
+                        "pausado",
+                      ].map((state) => (
+                        <option key={state} value={state}>
+                          {projectStatusLabels[state] ?? state.replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </select>
+                    <label>
+                      Progreso
+                      <input
+                        aria-label={`Progreso ${project.nombre}`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={project.progreso}
+                        onChange={(event) => {
+                          const progreso = Number(event.target.value)
 
                           setProjects((items) =>
                             items.map((item) =>
-                              item.id === updated.id ? updated : item,
+                              item.id === project.id
+                                ? { ...item, progreso }
+                                : item,
                             ),
                           )
-                        },
-                        "Estado del proyecto actualizado.",
-                        "proyectos",
-                      )
-                    }}
-                  >
-                    {[
-                      "planificacion",
-                      "en_progreso",
-                      "revision",
-                      "completado",
-                      "pausado",
-                    ].map((state) => (
-                      <option key={state} value={state}>
-                        {state.replace(/_/g, " ")}
-                      </option>
-                    ))}
-                  </select>
-                  <label>
-                    Progreso
-                    <input
-                      aria-label={`Progreso ${project.nombre}`}
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={project.progreso}
-                      onChange={(event) => {
-                        const progreso = Number(event.target.value)
+                        }}
+                        onBlur={() => {
+                          if (!session) return
 
+                          const latest = projects.find(
+                            (item) => item.id === project.id,
+                          )
+
+                          if (latest)
+                            void runAction(
+                              () =>
+                                updateAdminProject(session.token, project.id, {
+                                  estado: latest.estado,
+                                  progreso: latest.progreso,
+                                }),
+                              "Progreso del proyecto actualizado.",
+                              "proyectos",
+                            )
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {session && (
+                    <ProjectFulfillmentCard
+                      token={session.token}
+                      project={project}
+                      onUpdated={(updated) =>
                         setProjects((items) =>
                           items.map((item) =>
-                            item.id === project.id
-                              ? { ...item, progreso }
-                              : item,
+                            item.id === updated.id ? updated : item,
                           ),
                         )
-                      }}
-                      onBlur={() => {
-                        if (!session) return
-
-                        const latest = projects.find(
-                          (item) => item.id === project.id,
-                        )
-
-                        if (latest)
-                          void runAction(
-                            () =>
-                              updateAdminProject(session.token, project.id, {
-                                estado: latest.estado,
-                                progreso: latest.progreso,
-                              }),
-                            "Progreso del proyecto actualizado.",
-                            "proyectos",
-                          )
-                      }}
+                      }
                     />
-                  </label>
-                </div>
+                  )}
+                </article>
               ))}
             </div>
           )}
@@ -2179,6 +2661,10 @@ function AdminPortal({
 
           {tab === "stock-servicios" && (
             <AdminServiceStock token={session.token} />
+          )}
+
+          {tab === "carritos-servicios" && (
+            <AdminServiceCartSessions token={session.token} />
           )}
 
           {tab === "configuracion" && (
@@ -2727,7 +3213,7 @@ function AdminPortal({
                 />
               </label>
               <label>
-                Política de devoluciones para pedidos
+                Política de devoluciones para pedidos físicos
                 <textarea
                   maxLength={5000}
                   value={siteSettings.legal.returns}
@@ -2737,6 +3223,22 @@ function AdminPortal({
                       legal: {
                         ...siteSettings.legal,
                         returns: event.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Cambios, cancelaciones y reembolsos de servicios digitales
+                <textarea
+                  maxLength={5000}
+                  value={siteSettings.legal.service_changes}
+                  onChange={(event) =>
+                    setSiteSettings({
+                      ...siteSettings,
+                      legal: {
+                        ...siteSettings.legal,
+                        service_changes: event.target.value,
                       },
                     })
                   }

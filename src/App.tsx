@@ -13,8 +13,9 @@ import PricingPage from "./components/home/PricingPage"
 import ServiceDetail from "./components/home/ServiceDetail"
 import Icon from "./components/common/Icon"
 import LegalPolicyPage from "./components/LegalPolicyPage"
+import LegalDialog from "./components/modals/LegalDialog"
 import {
-  demoReviewExamples,
+  featuredClientReview,
   fallbackServices,
   faqs,
   formatServiceMeta,
@@ -58,8 +59,6 @@ const ReviewSubmissionDialog = lazy(
 const PortfolioProjectDialog = lazy(
   () => import("./components/modals/PortfolioProjectDialog"),
 )
-const LegalDialog = lazy(() => import("./components/modals/LegalDialog"))
-
 const legalRoutes: Record<string, LegalKind> = {
   "/legal/privacidad": "privacy",
   "/legal/terminos-y-condiciones": "terms",
@@ -107,6 +106,39 @@ function PageLoading() {
     </div>
   )
 }
+
+const PORTFOLIO_SAMPLES: ApiPortfolioProject[] = [
+  {
+    nombre: "ByStore - Tienda en línea",
+    categoria: "Tienda en línea",
+    resultado:
+      "Tienda digital con catálogo organizado y una experiencia de compra sencilla.",
+    descripcion_larga:
+      "Proyecto de tienda en línea para ByStore, con un catálogo claro y un flujo de compra pensado para facilitar los pedidos.",
+    entregables: ["Catálogo digital", "Diseño adaptable", "Flujo de compra"],
+    tecnologias: ["E-commerce", "Diseño responsive"],
+    imagen: "/images/services/tiendas-en-linea.png",
+    imagen_alt: "Vista ilustrativa de una tienda en línea para ByStore.",
+    etiqueta: "Proyecto real",
+    activo: true,
+    orden: 1,
+  },
+  {
+    nombre: "DigitalPyme - Plataforma Web",
+    categoria: "Concepto de muestra",
+    resultado:
+      "Concepto de plataforma para presentar servicios y proyectos digitales.",
+    descripcion_larga:
+      "Una propuesta visual de la plataforma web de DigitalPyme para explorar servicios, proyectos y opciones de contacto.",
+    entregables: ["Catálogo de servicios", "Presentación de proyectos"],
+    tecnologias: ["Concepto visual", "Diseño web responsive"],
+    imagen: "/portfolio/digitalpyme-catalogo.svg",
+    imagen_alt: "Concepto demo de la plataforma web de DigitalPyme.",
+    etiqueta: "Concepto demo",
+    activo: true,
+    orden: 2,
+  },
+]
 
 export default function App() {
   const { addToCart, isInCart } = useCart()
@@ -184,11 +216,22 @@ export default function App() {
 
   useEffect(() => {
     let active = true
+    const reviewsRequest = getServiceReviews(0, reviewPageSize + 1).catch(
+      (loadError: unknown) => {
+        console.warn("No se pudieron cargar las reseñas publicadas.", loadError)
+        if (active) {
+          setReviewLoadError(
+            "Mostrando testimonios destacados. No se pudieron cargar reseñas adicionales en este momento.",
+          )
+        }
+        return []
+      },
+    )
     void Promise.all([
       getServices(fallbackServices),
       getPortfolioProjects([]),
       getTestimonials([]),
-      getServiceReviews(0, reviewPageSize + 1),
+      reviewsRequest,
       getServiceCategories(),
     ]).then(
       ([
@@ -221,9 +264,10 @@ export default function App() {
 
   const loadMoreReviews = async () => {
     setReviewLoadError("")
+    setReviewRefreshStatus("")
     if (reviews.length === 0) {
       setVisibleReviewCount((count) =>
-        Math.min(count + 3, demoReviewExamples.length),
+        Math.min(count + 3, featuredClientReview.length),
       )
       return
     }
@@ -246,10 +290,9 @@ export default function App() {
       setVisibleReviewCount((count) => count + 3)
       setHasMoreReviews(nextReviews.length > reviewPageSize)
     } catch (loadError) {
+      console.warn("No se pudieron cargar más reseñas.", loadError)
       setReviewLoadError(
-        loadError instanceof Error
-          ? loadError.message
-          : "No se pudieron cargar más reseñas.",
+        "Mostrando testimonios destacados. No se pudieron cargar reseñas adicionales en este momento.",
       )
     } finally {
       setLoadingMoreReviews(false)
@@ -261,6 +304,7 @@ export default function App() {
     refreshingReviewsRef.current = true
     setRefreshingReviews(true)
     setReviewLoadError("")
+    setReviewRefreshStatus("")
     try {
       const loadedReviews = await refreshServiceReviews(reviewPageSize + 1)
       const approvedReviews = loadedReviews.slice(0, reviewPageSize)
@@ -288,10 +332,9 @@ export default function App() {
         )
       }
     } catch (loadError) {
+      console.warn("No se pudieron actualizar las reseñas.", loadError)
       setReviewLoadError(
-        loadError instanceof Error
-          ? loadError.message
-          : "No se pudieron actualizar las reseñas.",
+        "Mostrando testimonios destacados. No se pudieron cargar reseñas adicionales en este momento.",
       )
     } finally {
       refreshingReviewsRef.current = false
@@ -628,6 +671,8 @@ export default function App() {
           .includes(query))
     )
   })
+  const portfolioItems =
+    projects.length > 0 ? filteredProjects : PORTFOLIO_SAMPLES
 
   return (
     <MainLayout
@@ -638,7 +683,7 @@ export default function App() {
       onOpenLegal={setLegalOpen}
     >
       <main>
-        <HeroCarousel onQuote={openQuote} hasProjects={projects.length > 0} />
+        <HeroCarousel onQuote={openQuote} hasProjects={portfolioItems.length > 0} />
 
         <ServicesSection
           onQuote={openQuote}
@@ -739,7 +784,7 @@ export default function App() {
             </div>
 
             <div className="project-grid">
-              {filteredProjects.map((project, index) => (
+              {portfolioItems.map((project, index) => (
                 <article
                   className={`project-card ${
                     index === 0 ? "project-featured" : ""
@@ -764,7 +809,8 @@ export default function App() {
                     <p>{project.resultado}</p>
                     <button
                       type="button"
-                      aria-label={`Ver detalle del proyecto ${project.nombre}`}
+                      aria-label={`Ver vista previa del proyecto ${project.nombre}`}
+                      title="Ver vista previa"
                       onClick={() => setSelectedPortfolioProject(project)}
                     >
                       <Icon name="arrow" />
@@ -772,11 +818,9 @@ export default function App() {
                   </div>
                 </article>
               ))}
-              {filteredProjects.length === 0 && (
+              {projects.length > 0 && filteredProjects.length === 0 && (
                 <p className="catalog-empty">
-                  {projects.length === 0
-                    ? "Aún no hay proyectos publicados. Escríbenos y conversemos sobre lo que necesitas."
-                    : "No encontramos proyectos con esos criterios."}
+                  No encontramos proyectos con esos criterios.
                 </p>
               )}
             </div>

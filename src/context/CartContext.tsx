@@ -4,14 +4,21 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react"
-import type { ApiService } from "../lib/api"
+import {
+  restorePublicServiceCartSession,
+  syncPublicServiceCartSession,
+  type ApiService,
+} from "../lib/api"
 import { fallbackServices, serviceSlug } from "../constants/siteData"
 import {
   SERVICE_CART_KEY,
   readServiceCart,
   serviceImage,
+  getServiceCartToken,
+  shouldSyncServiceCart,
 } from "../utils/serviceCartStorage"
 
 export type Currency = "PEN" | "USD"
@@ -152,6 +159,102 @@ export default function CartProvider({
       // Ignore
     }
   }, [])
+
+  const lastSyncedCart = useRef<CartItem[]>([])
+
+  useEffect(() => {
+    const token = getServiceCartToken()
+    if (!token || (!cartItems.length && !lastSyncedCart.current.length)) return
+    if (!shouldSyncServiceCart(token, cartItems, currency)) return
+
+    const timer = window.setTimeout(() => {
+      void syncPublicServiceCartSession(token, {
+        items: cartItems.map(({ slug, nombre, quantity }) => ({
+          slug,
+          name: nombre,
+          quantity,
+        })),
+        currency,
+      }).catch((error: unknown) => {
+        console.warn("No se pudo guardar la selección de servicios para retomarla.", error)
+      })
+      lastSyncedCart.current = cartItems
+    }, 500)
+
+    return () => window.clearTimeout(timer)
+  }, [cartItems, currency])
+
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const signedRestorePath = url.searchParams.get("service_restore")
+    if (!signedRestorePath) return
+
+    let active = true
+    void restorePublicServiceCartSession(signedRestorePath)
+      .then((snapshot) => {
+        if (!active) return
+        const restoredItems = snapshot.items.map((item): CartItem => {
+          const service = initialServices.find(
+            (candidate) => serviceSlug(candidate) === item.slug,
+          )
+          return service
+            ? {
+                ...service,
+                id: service.id ?? item.slug,
+                slug: item.slug,
+                nombre: service.nombre,
+                categoria:
+                  service.category?.nombre ??
+                  service.categoria ??
+                  "Servicio digital",
+                precio_desde:
+                  service.precio_desde == null || service.precio_desde === ""
+                    ? null
+                    : Number(service.precio_desde),
+                imagen: serviceImage(service),
+                quantity: item.quantity,
+              }
+            : {
+                id: item.slug,
+                slug: item.slug,
+                nombre: item.name,
+                categoria: "Servicio digital",
+                precio_desde: null,
+                imagen: "/images/services/servicio-digital.jpg",
+                quantity: item.quantity,
+              }
+        })
+
+        setCartItems(restoredItems)
+        syncToStorage(restoredItems)
+        setCurrency(snapshot.currency)
+        window.dispatchEvent(new CustomEvent("digitalpyme:service-cart-restored"))
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        const message =
+          error instanceof Error
+            ? error.message
+            : "No se pudo restaurar la selección de servicios."
+        window.dispatchEvent(
+          new CustomEvent("digitalpyme:service-cart-restore-error", {
+            detail: message,
+          }),
+        )
+      })
+      .finally(() => {
+        url.searchParams.delete("service_restore")
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${url.pathname}${url.search}${url.hash}`,
+        )
+      })
+
+    return () => {
+      active = false
+    }
+  }, [initialServices, setCurrency, syncToStorage])
 
   // Listen for storage / currency updates from other tabs or windows
   useEffect(() => {

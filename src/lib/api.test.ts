@@ -2,11 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   adminLogin,
+  convertAdminLeadToClient,
   createStoreOrder,
+  getClientQuotes,
   getAdminDashboard,
   getServiceReviews,
+  respondToClientQuote,
   refreshServiceReviews,
   SESSION_EXPIRED_EVENT,
+  submitClientTransfer,
   submitProposal,
   submitServiceReview,
 } from "./api"
@@ -30,6 +34,18 @@ describe("API client", () => {
         headers: expect.objectContaining({ Accept: "application/json" }),
       }),
     )
+  })
+
+  it("propagates errors when the first public review page cannot load", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ message: "Internal server error" }, { status: 500 }),
+      )
+
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(getServiceReviews()).rejects.toThrow("Internal server error")
   })
 
   it("refreshes the approved review feed without hiding API errors", async () => {
@@ -290,6 +306,143 @@ describe("API client", () => {
         }),
       }),
     )
+  })
+
+  it("creates client access for a lead using the supplied email", async () => {
+    const result = {
+      id: 32,
+      lead_id: 18,
+      user_id: 45,
+      user: {
+        id: 45,
+        name: "Cliente",
+        email: "cliente@example.com",
+      },
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(Response.json(result, { status: 201 }))
+
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(
+      convertAdminLeadToClient(
+        "admin-token",
+        result.lead_id,
+        result.user.email,
+      ),
+    ).resolves.toEqual(result)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/leads\/18\/client$/),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ email: "cliente@example.com" }),
+        headers: expect.objectContaining({
+          Authorization: expect.stringMatching(/^Bearer /),
+        }),
+      }),
+    )
+  })
+
+  it("loads the authenticated client's quotes", async () => {
+    const quotes = [
+      {
+        id: 12,
+        lead_id: 4,
+        servicio: "Página web",
+        descripcion: "Diseño y desarrollo del sitio",
+        monto: "1800.00",
+        estado: "enviada",
+        responded_at: null,
+        created_at: "2026-11-25T18:30:00.000000Z",
+        updated_at: "2026-11-25T18:30:00.000000Z",
+        lead: { id: 4, nombre: "Cliente", email: "cliente@example.com" },
+      },
+    ]
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(quotes))
+
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(getClientQuotes("client-token")).resolves.toEqual(quotes)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/client\/cotizaciones$/),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer client-token",
+        }),
+      }),
+    )
+  })
+
+  it.each(["aceptada", "rechazada"] as const)(
+    "submits a client quote response (%s) to the authenticated endpoint",
+    async (respuesta) => {
+      const quote = {
+        id: 12,
+        estado: respuesta,
+        responded_at: "2026-11-25T18:45:00.000000Z",
+      }
+      const fetchMock = vi.fn().mockResolvedValue(Response.json(quote))
+
+      vi.stubGlobal("fetch", fetchMock)
+
+      await expect(
+        respondToClientQuote("client-token", quote.id, respuesta),
+      ).resolves.toEqual(quote)
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/client\/cotizaciones\/12\/respuesta$/),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ respuesta }),
+          headers: expect.objectContaining({
+            Authorization: "Bearer client-token",
+          }),
+        }),
+      )
+    },
+  )
+
+  it("submits a private transfer voucher as multipart data", async () => {
+    const response = {
+      mensaje: "Comprobante enviado",
+      payment: {
+        id: 21,
+        project_id: 7,
+        amount: "1800.00",
+        method: "bank_transfer",
+        status: "comprobante_enviado",
+      },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(response))
+    const file = new File(["voucher"], "voucher.pdf", {
+      type: "application/pdf",
+    })
+
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(
+      submitClientTransfer("client-token", {
+        projectId: 7,
+        amount: 1800,
+        method: "bank_transfer",
+        operationNumber: "OP-12345",
+        file,
+      }),
+    ).resolves.toEqual(response)
+
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toMatch(/\/pagos\/transferencia$/)
+    expect(options.method).toBe("POST")
+    expect(options.headers.Authorization).toBe("Bearer client-token")
+    expect(options.headers["Content-Type"]).toBeUndefined()
+    expect(options.body.get("proyecto_id")).toBe("7")
+    expect(options.body.get("monto")).toBe("1800")
+    expect(options.body.get("metodo_pago")).toBe("bank_transfer")
+    expect(options.body.get("numero_operacion")).toBe("OP-12345")
+    expect(options.body.get("comprobante")).toBe(file)
   })
 
   it("does not expire an authenticated session for a rejected login", async () => {

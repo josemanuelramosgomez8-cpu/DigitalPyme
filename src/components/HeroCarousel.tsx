@@ -198,14 +198,6 @@ export function ServiceTabs({
           >
             <CategoryIcon type={slide.tabIcon} />
             <span className="whitespace-nowrap font-bold">{slide.tabLabel}</span>
-            {slide.categoryKey === "navidad" && (
-              <span
-                className="px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider"
-                style={{ backgroundColor: "#e11d48", color: "#ffffff" }}
-              >
-                20% OFF
-              </span>
-            )}
           </button>
         )
       })}
@@ -509,7 +501,6 @@ export default function HeroCarousel({ onQuote }: HeroCarouselProps) {
                     preload="metadata"
                     aria-label="Video de presentación de DigitalPyme"
                   />
-                  <span className="hero-video-tag">{currentSlide.deviceTag}</span>
                 </div>
                 <div className="hero-device-foot" aria-hidden="true" />
               </div>

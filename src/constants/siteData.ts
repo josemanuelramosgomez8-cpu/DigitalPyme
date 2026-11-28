@@ -277,47 +277,21 @@ export const faqs: [string, string][] = [
   ],
 ]
 
-export const demoReviewExamples = [
+export const featuredClientReview = [
   {
-    titulo: "Ejemplo de tienda en línea",
+    nombre: "Armando Atoche Ventura",
+    titulo: "Branding",
     comentario:
-      "Ejemplo ficticio: “El catálogo es fácil de recorrer y ayuda a encontrar los productos con claridad.”",
-    servicio: "Tienda en línea",
-    calificacion: 5,
-  },
-  {
-    titulo: "Ejemplo de página web",
-    comentario:
-      "Ejemplo ficticio: “La información del negocio queda organizada y es sencilla de consultar desde el celular.”",
-    servicio: "Página web",
-    calificacion: 5,
-  },
-  {
-    titulo: "Ejemplo de identidad visual",
-    comentario:
-      "Ejemplo ficticio: “La propuesta visual comunica mejor la personalidad de la marca.”",
+      "Gracias por su servicio por construir un sistema coherente que represente un identidad para mi empresa.",
     servicio: "Branding",
-    calificacion: 4,
-  },
-  {
-    titulo: "Ejemplo de agenda digital",
-    comentario:
-      "Ejemplo ficticio: “El flujo de consulta permite entender los pasos para coordinar una cita.”",
-    servicio: "Agenda y reservas",
     calificacion: 5,
   },
   {
-    titulo: "Ejemplo de soporte web",
+    nombre: "David Dominguez Valdiviezo",
+    titulo: "Tienda en línea",
     comentario:
-      "Ejemplo ficticio: “El plan de mantenimiento explica qué tareas se revisan y con qué frecuencia.”",
-    servicio: "Mantenimiento",
-    calificacion: 4,
-  },
-  {
-    titulo: "Ejemplo de estrategia digital",
-    comentario:
-      "Ejemplo ficticio: “La propuesta ayuda a ordenar las prioridades de comunicación del negocio.”",
-    servicio: "Marketing digital",
+      "Gracias a su trabajo con la página ByStore, todo salió bien y, gracias a Dios, ando generando ingresos.",
+    servicio: "Tienda en línea",
     calificacion: 5,
   },
 ]

@@ -61,14 +61,13 @@ export default function Header({
             Precios
           </a>
           <a
-            href="/catalogo-servicios"
-            className="font-bold text-[#102c2c]"
+            href="/#agenda"
             onClick={(event) => {
               event.preventDefault()
-              handleLinkClick("/catalogo-servicios")
+              handleLinkClick("/#agenda")
             }}
           >
-            Catálogo de servicios
+            Agenda
           </a>
           <a
             href="/#proyectos"
@@ -151,7 +150,7 @@ export default function Header({
 
           {/* Mobile Menu Toggle Button */}
           <button
-            className="menu-button"
+            className="menu-button lg:hidden"
             type="button"
             onClick={() => setOpen(!open)}
             aria-label={open ? "Cerrar menú" : "Abrir menú"}

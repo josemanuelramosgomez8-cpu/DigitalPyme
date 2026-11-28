@@ -1,6 +1,6 @@
 import React from "react"
 
-export type IconName = "arrow" | "calendar" | "cart" | "check" | "chevron" | "clock" | "file" | "grid" | "headset" | "menu" | "message" | "minus" | "money" | "paperclip" | "plus" | "send" | "spark" | "trash" | "upload" | "user" | "whatsapp" | "x"
+export type IconName = "arrow" | "calendar" | "cart" | "check" | "chevron" | "clock" | "file" | "grid" | "headset" | "menu" | "message" | "minus" | "money" | "paperclip" | "plus" | "refresh" | "send" | "spark" | "trash" | "upload" | "user" | "whatsapp" | "x"
 
 export default function Icon({
   name,
@@ -67,6 +67,12 @@ export default function Icon({
       <path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L14 3a3.5 3.5 0 0 1 5 5l-9.5 9.5a2 2 0 0 1-3-3L15 6" />
     ),
     plus: <path d="M12 5v14M5 12h14" />,
+    refresh: (
+      <>
+        <path d="M20 6v5h-5" />
+        <path d="M18.2 15a7 7 0 1 1-.8-8.8L20 11" />
+      </>
+    ),
     send: (
       <>
         <path d="m22 2-7 20-4-9-9-4z" />

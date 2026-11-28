@@ -5,6 +5,8 @@ import { useCart } from "../../context/CartContext"
 export interface ServiceItem {
   id: string | number
   slug: string
+  image: string
+  imageAlt: string
   nombre: string
   categoria: string
   categoryTag: string
@@ -29,6 +31,8 @@ const CANONICAL_SERVICES: ServiceItem[] = [
   {
     id: 1,
     slug: "tiendas-en-linea",
+    image: "/images/services/tiendas-en-linea.png",
+    imageAlt: "Tienda en línea abierta en una computadora y una tableta.",
     nombre: "Tiendas en línea",
     categoria: "E-commerce",
     categoryTag: "E-COMMERCE",
@@ -49,6 +53,8 @@ const CANONICAL_SERVICES: ServiceItem[] = [
   {
     id: 2,
     slug: "paginas-web",
+    image: "/images/services/paginas-web.jpg",
+    imageAlt: "Diseño y desarrollo de una página web en una computadora.",
     nombre: "Páginas corporativas",
     categoria: "Desarrollo Web",
     categoryTag: "DESARROLLO WEB",
@@ -68,6 +74,8 @@ const CANONICAL_SERVICES: ServiceItem[] = [
   {
     id: 3,
     slug: "landing-pages",
+    image: "/images/banners/hero-developer.png",
+    imageAlt: "Profesional revisando una interfaz web en su espacio de trabajo.",
     nombre: "Landing Pages",
     categoria: "Desarrollo Web",
     categoryTag: "DESARROLLO WEB",
@@ -87,6 +95,8 @@ const CANONICAL_SERVICES: ServiceItem[] = [
   {
     id: 4,
     slug: "branding",
+    image: "/images/services/branding.jpg",
+    imageAlt: "Diseñador trabajando en la identidad visual de una marca.",
     nombre: "Branding & Identidad",
     categoria: "Branding",
     categoryTag: "BRANDING",
@@ -106,6 +116,8 @@ const CANONICAL_SERVICES: ServiceItem[] = [
   {
     id: 5,
     slug: "marketing-digital",
+    image: "/images/services/marketing-digital.jpg",
+    imageAlt: "Panel de analítica digital en una computadora portátil.",
     nombre: "Marketing Digital & Ads",
     categoria: "Marketing",
     categoryTag: "MARKETING",
@@ -126,6 +138,8 @@ const CANONICAL_SERVICES: ServiceItem[] = [
   {
     id: 6,
     slug: "mantenimiento",
+    image: "/images/services/mantenimiento.jpg",
+    imageAlt: "Equipo trabajando con computadoras y herramientas digitales.",
     nombre: "Mantenimiento y Soporte",
     categoria: "Mantenimiento",
     categoryTag: "SOPORTE",
@@ -360,8 +374,9 @@ export default function ServicesSection({
         nombre: service.nombre,
         descripcion: service.descripcion,
         categoria: service.categoria,
-        precio_desde: currency === "USD" ? service.precioUsd : service.precioPen,
+        precio_desde: service.precioPen,
         duracion: service.isMonthly ? "Mensual" : null,
+        imagen: service.image,
         quantity: 1,
       },
       1,
@@ -570,26 +585,35 @@ export default function ServicesSection({
               return (
                 <article
                   key={service.slug}
-                  className={`relative flex flex-col justify-between bg-white rounded-2xl p-6 sm:p-7 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl ${
+                  className={`group relative flex flex-col justify-between bg-white rounded-2xl border transition-all duration-200 hover:-translate-y-1 hover:shadow-xl ${
                     service.isFeatured
                       ? "border-2 border-[#1b3b32] shadow-md"
-                      : "border border-stone-200/90 shadow-xs"
+                      : "border-stone-200/90 shadow-xs"
                   }`}
                 >
+                  <div className="relative h-40 sm:h-44 w-full overflow-hidden rounded-t-2xl bg-stone-100">
+                    <img
+                      src={service.image}
+                      alt={service.imageAlt}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#102c2c]/40 via-transparent to-black/10" />
+                    <span className="absolute top-3 left-4 rounded-full bg-[#102c2c]/90 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
+                      {service.categoryTag}
+                    </span>
+                  </div>
+
                   {/* Floating Badge para la Tarjeta Estrella */}
                   {service.isFeatured && (
-                    <div className="absolute -top-3.5 left-6 bg-[#bdf548] text-[#1b3b32] font-sans text-[0.7rem] font-black px-3 py-0.5 rounded-md border border-[#1b3b32] tracking-wider flex items-center gap-1 shadow-2xs select-none">
+                    <div className="absolute -top-3.5 left-6 z-10 bg-[#bdf548] text-[#1b3b32] font-sans text-[0.7rem] font-black px-3 py-0.5 rounded-md border border-[#1b3b32] tracking-wider flex items-center gap-1 shadow-2xs select-none">
                       <span>★ MÁS SOLICITADO</span>
                     </div>
                   )}
 
-                  <div>
+                  <div className="flex flex-1 flex-col p-6 sm:p-7">
                     {/* Fila superior: Categoría + Botón Compartir */}
-                    <div className="flex items-center justify-between pt-1 mb-4">
-                      <span className="text-[0.72rem] font-extrabold tracking-wider text-stone-500 uppercase font-sans">
-                        {service.categoryTag}
-                      </span>
-
+                    <div className="flex items-center justify-end pt-1 mb-4">
                       {/* Botón Compartir con Feedback Visual */}
                       <div className="relative">
                         <button
@@ -638,7 +662,7 @@ export default function ServicesSection({
                         <ServiceIcon name={service.icon} className="w-6 h-6" />
                       </div>
                       <div>
-                        <span className="text-[0.7rem] font-bold text-stone-400 font-mono">
+                        <span className="text-[0.7rem] font-bold text-[#132A24] opacity-70 font-mono">
                           {service.numero}
                         </span>
                         <h3 className="font-serif text-xl font-bold text-[#1b3b32] leading-tight">
@@ -687,12 +711,12 @@ export default function ServicesSection({
                   </div>
 
                   {/* Pie de tarjeta (Conversión & Inversión referencial) */}
-                  <div className="pt-4 border-t border-stone-200/80 space-y-3.5 mt-auto">
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-xs font-semibold text-stone-500 uppercase tracking-wide font-sans">
+                  <div className="mx-6 sm:mx-7 pt-4 pb-6 sm:pb-7 border-t border-stone-200/80 space-y-3.5 mt-auto">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="whitespace-nowrap text-[0.62rem] sm:text-xs font-semibold text-stone-500 uppercase tracking-wide font-sans">
                         Inversión referencial:
                       </span>
-                      <strong className="font-serif text-lg font-bold text-[#1b3b32]">
+                      <strong className="whitespace-nowrap font-serif text-sm sm:text-base font-bold text-[#1b3b32]">
                         {formattedPrice}
                       </strong>
                     </div>

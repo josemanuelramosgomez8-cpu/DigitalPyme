@@ -163,6 +163,8 @@ export interface ApiTestimonial {
 export interface SolicitudResponse {
   mensaje: string
 
+  cotizacion_id?: number
+
   inversion_estimada: number | string | null
 
   incluye_servicios_a_cotizar?: boolean
@@ -172,6 +174,25 @@ export interface SolicitudResponse {
   email_enviado: boolean
 
   whatsapp_url: string | null
+}
+
+export interface ServiceCartSessionItem {
+  slug: string
+  name: string
+  quantity: number
+}
+
+export interface AdminAbandonedServiceCart {
+  id: number
+  items: ServiceCartSessionItem[]
+  currency: "PEN" | "USD"
+  customer_name: string | null
+  email: string | null
+  phone: string | null
+  communications_consented: boolean
+  last_activity_at: string
+  reminders_sent: number
+  restore_url: string
 }
 
 export type QuotePaymentPreference = "undecided" | "card" | "bank_transfer" | "yape" | "plin" | "yape_plin" | "paypal"
@@ -214,6 +235,29 @@ export interface ClientSession {
   usuario: { name: string; email: string; must_change_password?: boolean }
 }
 
+export interface ProjectServiceRequest {
+  id: number
+  project_id: number
+  type: "ajuste" | "incidencia" | "cancelacion" | "reembolso" | "reprogramacion"
+  reason: string
+  status: "pendiente" | "en_revision" | "resuelta" | "cerrada"
+  resolution:
+    | "ajuste_incluido"
+    | "reprogramacion"
+    | "compensacion"
+    | "reembolso_parcial"
+    | "reembolso_total"
+    | "cierre_no_procede"
+    | null
+  resolution_amount: number | string | null
+  resolution_currency: "PEN" | "USD" | null
+  response_message: string | null
+  internal_notes?: string | null
+  resolved_at: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface ClientProject {
   id: number
 
@@ -231,6 +275,20 @@ export interface ClientProject {
 
   fecha_entrega: string | null
 
+  recepcion_confirmada_at?: string | null
+
+  modalidad_entrega?: "infra_cliente" | "gestionada" | null
+
+  url_entregable?: string | null
+
+  resumen_entrega?: string | null
+
+  entrega_enviada_at?: string | null
+
+  entregado_at?: string | null
+
+  service_requests?: ProjectServiceRequest[]
+
   cotizacion: {
     id: number
 
@@ -247,6 +305,25 @@ export interface ClientProject {
 
   documents?: ProjectFile[]
 }
+
+export interface ClientQuote {
+  id: number
+  lead_id: number
+  servicio: string
+  descripcion: string | null
+  monto: string
+  estado: "enviada" | "aceptada" | "rechazada"
+  responded_at: string | null
+  created_at: string
+  updated_at: string
+  lead: {
+    id: number
+    nombre: string
+    email: string | null
+  }
+}
+
+export type ClientQuoteResponse = "aceptada" | "rechazada"
 
 export interface ProjectMilestone {
   id: number
@@ -293,6 +370,8 @@ export interface ProjectPayment {
 
   provider: string | null
 
+  operation_number?: string | null
+
   amount: number | string
 
   currency: string
@@ -313,12 +392,19 @@ export interface ProjectPayment {
 export interface ClientPaymentOptions {
   payments: ProjectPayment[]
 
+  totals?: {
+    paid: number | string
+    to_verify: number | string
+  }
+
   card_enabled: boolean
 
   bank_transfer: {
     bank: string | null
 
     holder: string | null
+
+    document: string | null
 
     account: string | null
 
@@ -467,7 +553,24 @@ export interface AdminQuote {
 export interface AdminProject extends ClientProject {
   client_id: number
 
-  client: { id: number; nombre: string; empresa: string | null }
+  client: { id: number; nombre: string; empresa: string | null; telefono: string | null }
+
+  recepcion_checklist: Record<string, boolean> | null
+
+  notas_preparacion: string | null
+
+  brief?: {
+    answers: Record<string, string | string[] | null>
+    submitted_at: string
+  } | null
+
+  payments?: {
+    id: number
+    amount: number | string
+    currency: string
+    status: string
+    method: ProjectPayment["method"]
+  }[]
 }
 
 export interface AdminPayment extends ProjectPayment {
@@ -489,9 +592,13 @@ export interface AdminReservation {
 
   telefono: string | null
 
-  estado: string
+  estado?: string
 
-  slot: { id: number; date: string; time: string }
+  slot: { id?: number; date: string; time: string }
+
+  fecha?: string
+
+  hora?: string
 }
 
 export interface AdminSlot {
@@ -509,45 +616,84 @@ export interface AdminSlot {
 }
 
 export interface AdminDashboard {
-  leads_total: number
-
   leads_nuevos: number
 
-  cotizaciones_total: number
+  solicitudes_recientes: AdminLead[]
 
   cotizaciones_pendientes: number
 
-  proyectos_total: number
-
   proyectos_en_progreso: number
+
+  proyectos_vencidos: AdminDashboardProject[]
+
+  proximas_entregas: AdminDashboardProject[]
 
   proyectos_por_estado: Record<string, number>
 
   pagos_por_verificar: number
 
+  pagos_pendientes: number
+
+  pagos_pendientes_monto?: number | string
+
   ingresos_confirmados: number | string
+
+  variacion_ingresos_porcentaje: number | string
 
   reservas_del_mes: number
 
-  cupos_proyecto: {
-    capacidad: number
+  proximas_reservas: AdminReservation[]
 
-    reservados: number
+  periodo: string
 
-    disponibles: number
+  acciones_rapidas: Array<
+    | string
+    | {
+        id?: string
+        key?: string
+        label?: string
+        nombre?: string
+        titulo?: string
+      }
+  >
 
-    alerta_pocos_cupos: boolean
-  } | null
-
-  inventario?: {
-    productos_bajo_reorden: number
-
-    productos_agotados: number
-
-    unidades_vendidas: number
-
-    rotacion: number
+  inventario: {
+    alertas: AdminDashboardStockAlert[]
   }
+}
+
+export interface AdminDashboardProject {
+  id: number
+
+  nombre: string
+
+  cliente?: string | { nombre: string }
+
+  fecha_entrega: string | null
+
+  estado: string
+
+  progreso?: number
+}
+
+export interface AdminDashboardStockAlert {
+  id: number
+
+  nombre?: string
+
+  producto?: string
+
+  stock_actual?: number
+
+  stock_minimo?: number
+
+  stock?: number
+
+  punto_reorden?: number
+
+  cantidad_disponible?: number
+
+  cantidad_minima?: number
 }
 
 export interface AdminProjectCapacity {
@@ -965,6 +1111,8 @@ export interface SiteSettings {
 
     returns: string
 
+    service_changes: string
+
     payments: string
 
     revisions: string
@@ -1088,6 +1236,9 @@ export const defaultSiteSettings: SiteSettings = {
 
     returns:
       "Puedes solicitar la devolución de un pedido entregado desde el Portal cliente e indicar el motivo. El equipo revisará la solicitud y te informará si fue aprobada. La resolución puede ser reventa, reparación, desecho o reembolso, según la inspección y las condiciones aplicables.",
+
+    service_changes:
+      "Las condiciones del servicio se detallan en la propuesta aceptada. Las correcciones se revisan frente al alcance; los cambios nuevos pueden requerir una cotización aprobada. Puedes pedir una reprogramación o cancelación en el Portal cliente. La solicitud se evalúa según el avance, pagos y condiciones aceptadas; no confirma automáticamente un reembolso. [REVISAR LEGAL]",
 
     payments:
       "Los medios y monedas disponibles se muestran antes de confirmar la compra. Los pagos manuales quedan pendientes hasta revisar el comprobante. [REVISAR LEGAL]",
@@ -1314,9 +1465,7 @@ export function getServiceReviews(
 
   const path = `resenas?${query.toString()}`
 
-  return offset === 0
-    ? getPublicCollection(path, [])
-    : request<ServiceReview[]>(path)
+  return request<ServiceReview[]>(path)
 }
 
 export function refreshServiceReviews(limit = 7): Promise<ServiceReview[]> {
@@ -1383,7 +1532,7 @@ export function submitProposal(payload: {
 
   servicios: string[]
 
-  verification_token: string
+  verification_token?: string
 
   acepta_terminos: boolean
 
@@ -1400,8 +1549,53 @@ export function submitProposal(payload: {
   color_acento?: string
 
   mensaje?: string
+  service_cart_token?: string
+  service_cart_currency?: "PEN" | "USD"
 }): Promise<SolicitudResponse> {
   return postJson("propuestas", payload)
+}
+
+export function syncPublicServiceCartSession(
+  token: string,
+  payload: {
+    items: ServiceCartSessionItem[]
+    currency: "PEN" | "USD"
+    communications_consent?: boolean
+    customer_name?: string
+    email?: string
+    phone?: string
+  },
+): Promise<{ token: string; status: string }> {
+  return request(`service-cart-sessions/${encodeURIComponent(token)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function restorePublicServiceCartSession(
+  signedPath: string,
+): Promise<{ items: ServiceCartSessionItem[]; currency: "PEN" | "USD" }> {
+  const restoreUrl = new URL(signedPath, window.location.origin)
+  const match = restoreUrl.pathname.match(
+    /^\/api\/service-cart-sessions\/([0-9a-f-]{36})\/restore$/i,
+  )
+  const signature = restoreUrl.searchParams.get("signature")
+  const expires = restoreUrl.searchParams.get("expires")
+
+  if (
+    restoreUrl.origin !== window.location.origin ||
+    !match ||
+    !signature ||
+    !expires
+  ) {
+    throw new Error("El enlace para retomar la cotización no es válido.")
+  }
+
+  const query = new URLSearchParams({ expires, signature })
+  return request(
+    `service-cart-sessions/${match[1]}/restore?${query.toString()}`,
+  )
 }
 
 export function requestQuoteVerificationCode(payload: {
@@ -1503,11 +1697,50 @@ export function getClientProjects(token: string): Promise<ClientProject[]> {
   return clientRequest("client/projects", token)
 }
 
+export function getClientQuotes(token: string): Promise<ClientQuote[]> {
+  return clientRequest<ClientQuote[]>("client/cotizaciones", token)
+}
+
+export function respondToClientQuote(
+  token: string,
+  quoteId: number,
+  respuesta: ClientQuoteResponse,
+): Promise<
+  Partial<ClientQuote> & Pick<ClientQuote, "id" | "estado" | "responded_at">
+> {
+  return clientRequest<
+    Partial<ClientQuote> & Pick<ClientQuote, "id" | "estado" | "responded_at">
+  >(
+    `client/cotizaciones/${quoteId}/respuesta`,
+    token,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ respuesta }),
+    },
+  )
+}
+
 export function getClientProject(
   token: string,
   projectId: number,
 ): Promise<ClientProject> {
   return clientRequest(`client/projects/${projectId}`, token)
+}
+
+export function createClientServiceRequest(
+  token: string,
+  projectId: number,
+  payload: {
+    type: ProjectServiceRequest["type"]
+    reason: string
+  },
+): Promise<ProjectServiceRequest> {
+  return clientRequest(`client/projects/${projectId}/service-requests`, token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
 }
 
 export function getClientPaymentOptions(
@@ -1541,6 +1774,33 @@ export function startBankTransfer(
       }),
     },
   )
+}
+
+export function submitClientTransfer(
+  token: string,
+  payload: {
+    projectId: number
+    amount: number
+    method: "bank_transfer" | "yape_plin"
+    operationNumber: string
+    file: File
+    milestoneId?: number
+  },
+): Promise<{ mensaje: string; payment: ProjectPayment }> {
+  const formData = new FormData()
+  formData.append("proyecto_id", String(payload.projectId))
+  formData.append("monto", String(payload.amount))
+  formData.append("metodo_pago", payload.method)
+  formData.append("numero_operacion", payload.operationNumber)
+  formData.append("comprobante", payload.file)
+  if (payload.milestoneId !== undefined) {
+    formData.append("milestone_id", String(payload.milestoneId))
+  }
+
+  return clientRequest("pagos/transferencia", token, {
+    method: "POST",
+    body: formData,
+  })
 }
 
 export function startCardPayment(
@@ -2438,6 +2698,21 @@ export function getAdminProjects(token: string): Promise<AdminProject[]> {
   return clientRequest("admin/projects", token)
 }
 
+export function getAdminAbandonedServiceCarts(
+  token: string,
+): Promise<AdminAbandonedServiceCart[]> {
+  return clientRequest("admin/service-cart-sessions", token)
+}
+
+export function sendAdminServiceCartReminder(
+  token: string,
+  cartId: number,
+): Promise<{ mensaje: string; reminders_sent: number }> {
+  return clientRequest(`admin/service-cart-sessions/${cartId}/reminder`, token, {
+    method: "POST",
+  })
+}
+
 export function updateAdminProject(
   token: string,
   projectId: number,
@@ -2445,6 +2720,16 @@ export function updateAdminProject(
     estado: string
 
     progreso: number
+
+    recepcion_checklist?: Record<string, boolean>
+
+    notas_preparacion?: string | null
+
+    modalidad_entrega?: "infra_cliente" | "gestionada" | null
+
+    url_entregable?: string | null
+
+    resumen_entrega?: string | null
   },
 ): Promise<AdminProject> {
   return clientRequest(`admin/projects/${projectId}`, token, {
@@ -2452,6 +2737,25 @@ export function updateAdminProject(
 
     headers: { "Content-Type": "application/json" },
 
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateAdminServiceRequest(
+  token: string,
+  requestId: number,
+  payload: {
+    status: Exclude<ProjectServiceRequest["status"], "pendiente">
+    resolution: ProjectServiceRequest["resolution"]
+    resolution_amount: number | null
+    resolution_currency: ProjectServiceRequest["resolution_currency"]
+    response_message: string | null
+    internal_notes: string | null
+  },
+): Promise<ProjectServiceRequest> {
+  return clientRequest(`admin/project-service-requests/${requestId}`, token, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   })
 }

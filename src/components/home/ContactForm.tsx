@@ -2,13 +2,16 @@ import React, { useEffect, useState } from "react"
 import Button from "../common/Button"
 import Icon from "../common/Icon"
 import { submitLead, type ApiService } from "../../lib/api"
-import {
-  fallbackServices,
-  formatCurrency,
-  separarContacto,
-} from "../../constants/siteData"
+import { fallbackServices, separarContacto } from "../../constants/siteData"
+import { useCart } from "../../context/CartContext"
 
 export default function ContactForm({ services }: { services: ApiService[] }) {
+  const {
+    cartItems,
+    subtotal,
+    hasQuotationOnlyItems,
+    formatAmount,
+  } = useCart()
   const [nombre, setNombre] = useState("")
   const [empresa, setEmpresa] = useState("")
   const [servicio, setServicio] = useState(fallbackServices[0].nombre)
@@ -27,6 +30,19 @@ export default function ContactForm({ services }: { services: ApiService[] }) {
     servicioSeleccionado?.precio_desde == null
       ? null
       : Number(servicioSeleccionado.precio_desde)
+  const inversionDelCarrito =
+    cartItems.length === 0
+      ? null
+      : subtotal > 0
+        ? `${formatAmount(subtotal)}${
+            hasQuotationOnlyItems ? " + servicios a cotizar" : ""
+          }`
+        : "A cotizar según alcance"
+  const inversionMostrada =
+    inversionDelCarrito ??
+    (inversionEstimada === null
+      ? "A cotizar"
+      : formatAmount(inversionEstimada))
 
   useEffect(() => {
     if (
@@ -66,7 +82,16 @@ export default function ContactForm({ services }: { services: ApiService[] }) {
       const result = await submitLead({
         nombre: nombre.trim(),
         empresa: empresa.trim(),
-        servicio,
+        servicio:
+          cartItems.length > 0
+            ? cartItems
+                .map((item) =>
+                  item.quantity > 1
+                    ? `${item.nombre} (x${item.quantity})`
+                    : item.nombre,
+                )
+                .join(", ")
+            : servicio,
         ...separarContacto(contacto),
       })
       setRespuesta({
@@ -113,19 +138,35 @@ export default function ContactForm({ services }: { services: ApiService[] }) {
       </div>
 
       <label>
-        <span>Servicio</span>
-        <select value={servicio} onChange={(e) => setServicio(e.target.value)}>
-          {services.map((item) => (
-            <option key={item.id ?? item.nombre} value={item.nombre}>
-              {item.nombre}
-            </option>
-          ))}
-        </select>
-        <small>
-          Inversión estimada:{" "}
-          {inversionEstimada === null
-            ? "A cotizar"
-            : `S/ ${formatCurrency(inversionEstimada)}`}
+        <span>{cartItems.length > 0 ? "Servicios seleccionados" : "Servicio"}</span>
+        {cartItems.length > 0 ? (
+          <div
+            className="flex flex-wrap gap-2 pt-1"
+            role="list"
+            aria-label="Servicios añadidos al carrito"
+          >
+            {cartItems.map((item) => (
+              <span
+                key={item.slug}
+                className="inline-flex items-center gap-1 rounded-full border border-[#132A24]/15 bg-[#C8F550]/25 px-3 py-1.5 text-xs font-semibold text-[#132A24]"
+                role="listitem"
+              >
+                {item.nombre}
+                {item.quantity > 1 && <span>× {item.quantity}</span>}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <select value={servicio} onChange={(e) => setServicio(e.target.value)}>
+            {services.map((item) => (
+              <option key={item.id ?? item.nombre} value={item.nombre}>
+                {item.nombre}
+              </option>
+            ))}
+          </select>
+        )}
+        <small aria-live="polite">
+          Inversión estimada: {inversionMostrada}
         </small>
       </label>
 

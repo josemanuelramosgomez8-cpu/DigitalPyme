@@ -59,28 +59,20 @@ export const PAYMENT_SEALS: PaymentSeal[] = [
     label: "Plin",
   },
   {
+    id: "bcp",
+    name: "BCP",
+    type: "local",
+    bgColor: "#ffffff",
+    textColor: "#1a3e8a",
+    label: "Transferencia bancaria",
+  },
+  {
     id: "visa",
     name: "Visa",
     type: "international",
     bgColor: "#1a1f71",
     textColor: "#ffffff",
-    label: "Visa / MC",
-  },
-  {
-    id: "stripe",
-    name: "Stripe",
-    type: "international",
-    bgColor: "#635bff",
-    textColor: "#ffffff",
-    label: "Stripe",
-  },
-  {
-    id: "paypal",
-    name: "PayPal",
-    type: "international",
-    bgColor: "#003087",
-    textColor: "#ffffff",
-    label: "PayPal",
+    label: "Tarjetas",
   },
 ]
 

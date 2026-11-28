@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import Brand from "../common/Brand"
 import Icon from "../common/Icon"
 import ClientStoreOrders from "../../ClientStoreOrders"
@@ -8,28 +8,62 @@ import {
   changeClientPassword,
   clientLogin,
   clientLogout,
+  createClientServiceRequest,
   downloadClientPaymentReceipt,
   downloadProjectFile,
   getClientPaymentOptions,
   getClientProject,
   getClientProjects,
+  getClientQuotes,
   registerClient,
+  respondToClientQuote,
   respondToProjectDelivery,
-  startBankTransfer,
+  submitClientTransfer,
   uploadTransferReceipt,
   type ClientPaymentOptions,
+  type ClientQuote,
+  type ClientQuoteResponse,
   type ClientProject,
   type ClientSession,
   type ProjectFile,
   type ProjectPayment,
+  type ProjectServiceRequest,
   SESSION_EXPIRED_EVENT,
 } from "../../lib/api"
 import { formatCurrency } from "../../constants/siteData"
 import { useScrollLock } from "../../hooks/useScrollLock"
 
-export type PortalTab = "resumen" | "proyecto" | "pagos" | "archivos" | "pedidos" | "cuenta"
+export type PortalTab = "resumen" | "cotizaciones" | "proyecto" | "pagos" | "archivos" | "pedidos" | "cuenta"
 export type CheckoutDemoMethod = "card" | "paypal" | "yape"
 export type CheckoutDemoTarget = { label: string; amount: number }
+type TransferMethod = "bank_transfer" | "yape_plin"
+type TransferTarget = CheckoutDemoTarget & { milestoneId?: number }
+type TransferSubmission = {
+  method: TransferMethod
+  operationNumber: string
+  file: File
+}
+type PortalActivityItem = {
+  id: string
+  title: string
+  detail: string
+  date: string | null
+  status?: string
+}
+
+function formatPortalDate(value: string | null | undefined): string {
+  if (!value) return "Fecha no disponible"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "Fecha no disponible"
+  return new Intl.DateTimeFormat("es-PE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date)
+}
+
+function formatClientProjectName(value: string): string {
+  return value.replace(/^p[aá]gina\s+web$/i, "Página web")
+}
 
 function restoreClientSession(): ClientSession | null {
   try {
@@ -42,6 +76,16 @@ function restoreClientSession(): ClientSession | null {
   } catch {
     return null
   }
+}
+
+function PortalSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="portal-skeleton" role="status" aria-label="Cargando información">
+      {Array.from({ length: rows }, (_, index) => (
+        <span key={index} />
+      ))}
+    </div>
+  )
 }
 
 export function ProjectPaymentDemo({
@@ -193,6 +237,199 @@ export function ProjectPaymentDemo({
   )
 }
 
+function ProjectTransferModal({
+  target,
+  bankTransfer,
+  yapePlin,
+  onSubmit,
+  onClose,
+}: {
+  target: TransferTarget
+  bankTransfer: ClientPaymentOptions["bank_transfer"]
+  yapePlin: ClientPaymentOptions["yape_plin"]
+  onSubmit: (submission: TransferSubmission) => Promise<void>
+  onClose: () => void
+}) {
+  const [method, setMethod] = useState<TransferMethod>("bank_transfer")
+  const [operationNumber, setOperationNumber] = useState("")
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [copied, setCopied] = useState("")
+
+  const copyValue = async (label: string, value: string | null) => {
+    if (!value) return
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(label)
+      window.setTimeout(() => setCopied(""), 1800)
+    } catch {
+      setError("No se pudo copiar. Selecciona y copia el dato manualmente.")
+    }
+  }
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError("")
+    if (!file) {
+      setError("Adjunta el comprobante de la transferencia.")
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("El comprobante no puede superar los 5 MB.")
+      return
+    }
+
+    setBusy(true)
+    try {
+      await onSubmit({ method, operationNumber: operationNumber.trim(), file })
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "No se pudo enviar el comprobante.",
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const accountDetails = [
+    { label: "Titular de la cuenta", value: bankTransfer.holder },
+    { label: "RUC / Documento", value: bankTransfer.document },
+    {
+      label: `Cuenta ${bankTransfer.bank || "BCP"} soles`,
+      value: bankTransfer.account,
+      copy: true,
+    },
+    { label: "CCI", value: bankTransfer.cci, copy: true },
+    ...(yapePlin.enabled
+      ? [{ label: "Yape / Plin", value: yapePlin.phone }]
+      : []),
+  ]
+
+  return (
+    <div
+      className="modal-backdrop client-transfer-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose()
+      }}
+    >
+      <section
+        className="client-transfer-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="client-transfer-title"
+      >
+        <header className="client-transfer-header">
+          <div>
+            <span className="kicker">Portal cliente · transferencia</span>
+            <h2 id="client-transfer-title">Envía tu comprobante</h2>
+            <p>{target.label}</p>
+          </div>
+          <button
+            className="modal-close"
+            type="button"
+            aria-label="Cerrar transferencia"
+            disabled={busy}
+            onClick={onClose}
+          >
+            <Icon name="x" />
+          </button>
+        </header>
+
+        <div className="client-transfer-columns">
+          <section className="client-transfer-details" aria-labelledby="transfer-details-title">
+            <h3 id="transfer-details-title">1. Datos para transferir</h3>
+            <div className="client-transfer-amount">
+              <span>Monto exacto a pagar</span>
+              <strong>S/ {formatCurrency(target.amount)}</strong>
+            </div>
+            <dl>
+              {accountDetails.map(({ label, value, copy }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <span>{value || "No configurado"}</span>
+                    {copy && value && (
+                      <button
+                        type="button"
+                        onClick={() => void copyValue(label, value)}
+                      >
+                        {copied === label ? "Copiado" : "Copiar"}
+                      </button>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p>
+              Si los datos de la cuenta no aparecen, consulta con DigitalPyme
+              antes de transferir.
+            </p>
+          </section>
+
+          <form
+            className="client-transfer-form"
+            onSubmit={(event) => void handleSubmit(event)}
+          >
+            <h3>2. Confirma tu transferencia</h3>
+            <label>
+              Banco / Medio
+              <select
+                value={method}
+                disabled={busy}
+                onChange={(event) =>
+                  setMethod(event.target.value as TransferMethod)
+                }
+              >
+                <option value="bank_transfer">Transferencia bancaria</option>
+                {yapePlin.enabled && (
+                  <option value="yape_plin">Yape / Plin</option>
+                )}
+              </select>
+            </label>
+            <label>
+              N.º de operación
+              <input
+                required
+                maxLength={120}
+                value={operationNumber}
+                disabled={busy}
+                onChange={(event) => setOperationNumber(event.target.value)}
+                placeholder="Ej. 0123456789"
+              />
+            </label>
+            <label>
+              Comprobante (imagen o PDF, máximo 5 MB)
+              <input
+                required
+                type="file"
+                accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf"
+                disabled={busy}
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              />
+            </label>
+            {file && <small className="client-transfer-file">{file.name}</small>}
+            {error && (
+              <p className="form-status error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="button" type="submit" disabled={busy}>
+              {busy ? "Enviando comprobante..." : "Enviar comprobante"}
+            </button>
+            <p>
+              El pago quedará pendiente hasta que el administrador verifique
+              el comprobante.
+            </p>
+          </form>
+        </div>
+      </section>
+    </div>
+  )
+}
+
 export default function ClientPortal({
   onClose,
   onAdminLogin,
@@ -214,6 +451,10 @@ export default function ClientPortal({
     useState(false)
   const [authMode, setAuthMode] = useState<"login" | "register">("login")
   const [projects, setProjects] = useState<ClientProject[]>([])
+  const [quotes, setQuotes] = useState<ClientQuote[]>([])
+  const [quotesLoading, setQuotesLoading] = useState(false)
+  const [quotesError, setQuotesError] = useState("")
+  const [quoteActionId, setQuoteActionId] = useState<number | null>(null)
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(
     null,
   )
@@ -224,20 +465,94 @@ export default function ClientPortal({
     useState<ClientPaymentOptions | null>(null)
   const [tab, setTab] = useState<PortalTab>("resumen")
   const [loading, setLoading] = useState(false)
+  const [projectLoading, setProjectLoading] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [loginBusy, setLoginBusy] = useState(false)
   const [deliveryBusy, setDeliveryBusy] = useState(false)
   const [deliveryComments, setDeliveryComments] = useState("")
+  const [serviceRequestType, setServiceRequestType] =
+    useState<ProjectServiceRequest["type"]>("ajuste")
+  const [serviceRequestReason, setServiceRequestReason] = useState("")
+  const [serviceRequestBusy, setServiceRequestBusy] = useState(false)
+  const [serviceRequestError, setServiceRequestError] = useState("")
+  const [serviceRequestNotice, setServiceRequestNotice] = useState("")
   const [currentPassword, setCurrentPassword] = useState("")
   const [newPassword, setNewPassword] = useState("")
   const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("")
+  const [showChangePasswords, setShowChangePasswords] = useState(false)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
   const [checkoutDemoTarget, setCheckoutDemoTarget] =
     useState<CheckoutDemoTarget | null>(null)
+  const [transferTarget, setTransferTarget] = useState<TransferTarget | null>(
+    null,
+  )
   const [checkoutDemoMethod, setCheckoutDemoMethod] =
     useState<CheckoutDemoMethod>("card")
   const [checkoutDemoNotice, setCheckoutDemoNotice] = useState("")
+  const [refreshBusy, setRefreshBusy] = useState(false)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
+  const portalHeadingRef = useRef<HTMLHeadingElement | null>(null)
+  const passwordStrength =
+    password.length === 0
+      ? 0
+      : [
+          password.length >= 12,
+          /[A-Z]/.test(password),
+          /[a-z]/.test(password),
+          /\d/.test(password),
+          /[^A-Za-z0-9]/.test(password),
+        ].filter(Boolean).length
+  const passwordConfirmationMatches =
+    passwordConfirmation.length > 0 && password === passwordConfirmation
+  const newPasswordRequirements = [
+    { label: "12 caracteres o más", met: newPassword.length >= 12 },
+    { label: "una mayúscula", met: /[A-Z]/.test(newPassword) },
+    { label: "una minúscula", met: /[a-z]/.test(newPassword) },
+    { label: "un número", met: /\d/.test(newPassword) },
+    { label: "un carácter especial", met: /[^A-Za-z0-9]/.test(newPassword) },
+  ]
+  const newPasswordStrength =
+    newPassword.length === 0
+      ? 0
+      : newPasswordRequirements.filter((requirement) => requirement.met).length
+  const newPasswordMeetsRequirements =
+    newPassword.length >= 12 && newPasswordStrength >= 4
+  const unmetNewPasswordRequirements = newPasswordRequirements
+    .filter((requirement) => !requirement.met)
+    .map((requirement) => requirement.label)
+  const newPasswordStrengthMessage =
+    newPasswordMeetsRequirements
+      ? newPasswordStrength === 5
+        ? "Contraseña segura: cumple los 5 requisitos."
+        : "Contraseña válida: cumple 4 de 5 requisitos."
+      : `Aún no cumple. Revisa: ${unmetNewPasswordRequirements.join(", ")}. Se requieren al menos 12 caracteres y cumplir 4 de 5 requisitos.`
+  const newPasswordMatches =
+    newPasswordConfirmation.length > 0 &&
+    newPassword === newPasswordConfirmation
+
+  useEffect(() => {
+    if (!session) return
+    const frame = window.requestAnimationFrame(() =>
+      portalHeadingRef.current?.focus(),
+    )
+    return () => window.cancelAnimationFrame(frame)
+  }, [tab, session])
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      if (transferTarget) {
+        setTransferTarget(null)
+      } else if (checkoutDemoTarget) {
+        setCheckoutDemoTarget(null)
+      } else {
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", closeOnEscape)
+    return () => window.removeEventListener("keydown", closeOnEscape)
+  }, [onClose, checkoutDemoTarget, transferTarget])
 
   useEffect(() => {
     const expireSession = () => {
@@ -264,6 +579,7 @@ export default function ClientPortal({
       .then((loadedProjects) => {
         if (!active) return
         setProjects(loadedProjects)
+        setLastUpdatedAt(new Date())
         setSelectedProjectId((current) =>
           current && loadedProjects.some((project) => project.id === current)
             ? current
@@ -288,6 +604,43 @@ export default function ClientPortal({
   }, [session])
 
   useEffect(() => {
+    if (!session || session.usuario.must_change_password) {
+      setQuotes([])
+      setQuotesLoading(false)
+      setQuotesError("")
+      return
+    }
+
+    let active = true
+    setQuotesLoading(true)
+    setQuotesError("")
+
+    void getClientQuotes(session.token)
+      .then((loadedQuotes) => {
+        if (active) {
+          setQuotes(loadedQuotes)
+          setLastUpdatedAt(new Date())
+        }
+      })
+      .catch((loadError) => {
+        if (!active) return
+        setQuotes([])
+        setQuotesError(
+          loadError instanceof Error
+            ? loadError.message
+            : "No se pudieron cargar tus cotizaciones.",
+        )
+      })
+      .finally(() => {
+        if (active) setQuotesLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [session])
+
+  useEffect(() => {
     if (
       !session ||
       session.usuario.must_change_password ||
@@ -295,20 +648,29 @@ export default function ClientPortal({
     ) {
       setSelectedProject(null)
       setPaymentOptions(null)
+      setProjectLoading(false)
       return
     }
 
     let active = true
+    setProjectLoading(true)
     setSelectedProject(null)
     setPaymentOptions(null)
     setError("")
+    setServiceRequestError("")
+    setServiceRequestNotice("")
+    setServiceRequestReason("")
+    setServiceRequestType("ajuste")
     void Promise.all([
       getClientProject(session.token, selectedProjectId),
       getClientPaymentOptions(session.token, selectedProjectId),
     ])
       .then(([project, options]) => {
-        if (active) setSelectedProject(project)
-        if (active) setPaymentOptions(options)
+        if (active) {
+          setSelectedProject(project)
+          setPaymentOptions(options)
+          setLastUpdatedAt(new Date())
+        }
       })
       .catch((loadError) => {
         if (active)
@@ -317,6 +679,9 @@ export default function ClientPortal({
               ? loadError.message
               : "No se pudo cargar el proyecto.",
           )
+      })
+      .finally(() => {
+        if (active) setProjectLoading(false)
       })
 
     return () => {
@@ -339,6 +704,7 @@ export default function ClientPortal({
     event.preventDefault()
     setLoginBusy(true)
     setError("")
+    setNotice("")
 
     try {
       let result: ClientSession
@@ -491,6 +857,52 @@ export default function ClientPortal({
     }
   }
 
+  const submitServiceRequest = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault()
+    if (!session || !selectedProject) return
+    setServiceRequestBusy(true)
+    setServiceRequestError("")
+    setServiceRequestNotice("")
+
+    try {
+      const created = await createClientServiceRequest(
+        session.token,
+        selectedProject.id,
+        {
+          type: serviceRequestType,
+          reason: serviceRequestReason.trim(),
+        },
+      )
+      const serviceRequests = [
+        created,
+        ...(selectedProject.service_requests ?? []),
+      ]
+      const updatedProject = { ...selectedProject, service_requests: serviceRequests }
+      setSelectedProject(updatedProject)
+      setProjects((current) =>
+        current.map((project) =>
+          project.id === updatedProject.id
+            ? { ...project, service_requests: serviceRequests }
+            : project,
+        ),
+      )
+      setServiceRequestReason("")
+      setServiceRequestNotice(
+        "Solicitud registrada correctamente. Puedes consultar su estado aquí.",
+      )
+    } catch (requestError) {
+      setServiceRequestError(
+        requestError instanceof Error
+          ? requestError.message
+          : "No se pudo enviar la solicitud.",
+      )
+    } finally {
+      setServiceRequestBusy(false)
+    }
+  }
+
   const refreshPayments = async (projectId: number) => {
     if (!session) return
 
@@ -500,26 +912,242 @@ export default function ClientPortal({
     ])
     setPaymentOptions(options)
     setSelectedProject(project)
+    setLastUpdatedAt(new Date())
   }
 
-  const createTransfer = async (milestoneId?: number) => {
-    if (!session || !activeProject) return
+  const refreshClientQuotes = async (): Promise<boolean> => {
+    if (!session) return false
+    setQuotesLoading(true)
+    setQuotesError("")
+
+    try {
+      setQuotes(await getClientQuotes(session.token))
+      setLastUpdatedAt(new Date())
+      return true
+    } catch (loadError) {
+      setQuotes([])
+      setQuotesError(
+        loadError instanceof Error
+          ? loadError.message
+          : "No se pudieron actualizar tus cotizaciones.",
+      )
+      return false
+    } finally {
+      setQuotesLoading(false)
+    }
+  }
+
+  const selectTab = (nextTab: PortalTab) => {
+    setTab(nextTab)
+    if (nextTab === "cotizaciones") void refreshClientQuotes()
+  }
+
+  const refreshPortal = async () => {
+    if (!session) return
+    setRefreshBusy(true)
+    setError("")
+    setNotice("")
+    try {
+      const loadedProjects = await getClientProjects(session.token)
+      const quotesUpdated = await refreshClientQuotes()
+      setProjects(loadedProjects)
+      const nextProjectId =
+        selectedProjectId &&
+        loadedProjects.some((project) => project.id === selectedProjectId)
+          ? selectedProjectId
+          : (loadedProjects[0]?.id ?? null)
+      setSelectedProjectId(nextProjectId)
+      if (nextProjectId !== null) {
+        await refreshPayments(nextProjectId)
+      } else {
+        setSelectedProject(null)
+        setPaymentOptions(null)
+      }
+      setLastUpdatedAt(new Date())
+      setNotice(
+        quotesUpdated
+          ? "Información actualizada."
+          : "Proyectos actualizados; no se pudieron actualizar las cotizaciones.",
+      )
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "No se pudo actualizar el portal.",
+      )
+    } finally {
+      setRefreshBusy(false)
+    }
+  }
+
+  const respondToQuote = async (
+    quoteId: number,
+    respuesta: ClientQuoteResponse,
+  ) => {
+    if (!session) return
+    const quote = quotes.find((item) => item.id === quoteId)
+    if (!quote || quote.estado !== "enviada") {
+      setQuotesError(
+        "Esta cotización ya no está disponible para responder. Actualiza la lista.",
+      )
+      return
+    }
+
+    const actionLabel = respuesta === "aceptada" ? "aceptar" : "rechazar"
+    if (
+      !window.confirm(
+        `¿Confirmas que deseas ${actionLabel} la cotización de ${quote.servicio}?`,
+      )
+    )
+      return
+
+    setQuoteActionId(quoteId)
+    setQuotesError("")
     setError("")
     setNotice("")
 
     try {
-      const result = await startBankTransfer(
+      const updatedQuote = await respondToClientQuote(
         session.token,
-        activeProject.id,
-        milestoneId,
+        quoteId,
+        respuesta,
       )
-      setNotice(result.mensaje)
+      setQuotes((current) =>
+        current.map((item) =>
+          item.id === updatedQuote.id ? { ...item, ...updatedQuote } : item,
+        ),
+      )
+
+      if (respuesta === "rechazada") {
+        setNotice("Cotización rechazada. Gracias por confirmar tu decisión.")
+        return
+      }
+
+      setNotice("Cotización aceptada.")
+      try {
+        const loadedProjects = await getClientProjects(session.token)
+        const createdProject = loadedProjects.find(
+          (project) => project.cotizacion?.id === quoteId,
+        )
+        setProjects(loadedProjects)
+        if (createdProject) {
+          setSelectedProjectId(createdProject.id)
+          setTab("proyecto")
+          setNotice(
+            "Cotización aceptada. Tu proyecto ya está disponible en Mi proyecto.",
+          )
+        } else {
+          setError(
+            "La cotización se aceptó, pero aún no aparece el proyecto. Actualiza el portal o contacta a DigitalPyme.",
+          )
+        }
+      } catch (loadError) {
+        setError(
+          `La cotización se aceptó, pero no se pudo cargar el proyecto: ${
+            loadError instanceof Error
+              ? loadError.message
+              : "inténtalo de nuevo más tarde."
+          }`,
+        )
+      }
+    } catch (responseError) {
+      const errorMessage =
+        responseError instanceof Error
+          ? responseError.message
+          : "No se pudo registrar tu respuesta a la cotización."
+
+      try {
+        const latestQuotes = await getClientQuotes(session.token)
+        setQuotes(latestQuotes)
+        setLastUpdatedAt(new Date())
+
+        const latestQuote = latestQuotes.find((item) => item.id === quoteId)
+        if (latestQuote && latestQuote.estado !== "enviada") {
+          setQuotesError("")
+          if (latestQuote.estado === "aceptada") {
+            setNotice("Esta cotización ya estaba aceptada. Revisando tu proyecto...")
+            try {
+              const loadedProjects = await getClientProjects(session.token)
+              setProjects(loadedProjects)
+              const createdProject = loadedProjects.find(
+                (project) => project.cotizacion?.id === quoteId,
+              )
+              if (createdProject) {
+                setSelectedProjectId(createdProject.id)
+                setTab("proyecto")
+                setNotice(
+                  "La cotización ya estaba aceptada. Tu proyecto está disponible en Mi proyecto.",
+                )
+              } else {
+                setError(
+                  "La cotización ya está aceptada, pero el proyecto aún no aparece. Actualiza el portal o contacta a DigitalPyme.",
+                )
+              }
+            } catch (loadError) {
+              setError(
+                `La cotización ya está aceptada, pero no se pudo cargar el proyecto: ${
+                  loadError instanceof Error
+                    ? loadError.message
+                    : "inténtalo de nuevo más tarde."
+                }`,
+              )
+            }
+          } else {
+            setNotice("Esta cotización ya había sido rechazada. La lista se actualizó.")
+          }
+          return
+        }
+
+        setQuotesError(errorMessage)
+      } catch (refreshError) {
+        setQuotes([])
+        setQuotesError(
+          `${errorMessage} No se pudo sincronizar el estado de la cotización: ${
+            refreshError instanceof Error
+              ? refreshError.message
+              : "inténtalo de nuevo más tarde."
+          }`,
+        )
+      }
+    } finally {
+      setQuoteActionId(null)
+    }
+  }
+
+  const openTransferModal = (
+    label: string,
+    amount: number,
+    milestoneId?: number,
+  ) => {
+    setTransferTarget({ label, amount, milestoneId })
+  }
+
+  const submitTransfer = async (submission: TransferSubmission) => {
+    if (!session || !activeProject || !transferTarget) {
+      throw new Error("No se pudo identificar el proyecto para este pago.")
+    }
+
+    setError("")
+    setNotice("")
+    const result = await submitClientTransfer(session.token, {
+      projectId: activeProject.id,
+      amount: transferTarget.amount,
+      method: submission.method,
+      operationNumber: submission.operationNumber,
+      file: submission.file,
+      milestoneId: transferTarget.milestoneId,
+    })
+    setTransferTarget(null)
+    setNotice(result.mensaje)
+    try {
       await refreshPayments(activeProject.id)
-    } catch (paymentError) {
+    } catch (refreshError) {
       setError(
-        paymentError instanceof Error
-          ? paymentError.message
-          : "No se pudo registrar el pago por transferencia.",
+        `El comprobante se envió, pero no se pudo actualizar el historial: ${
+          refreshError instanceof Error
+            ? refreshError.message
+            : "inténtalo nuevamente."
+        }`,
       )
     }
   }
@@ -620,6 +1248,14 @@ export default function ClientPortal({
   const updatePassword = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!session) return
+    if (!newPasswordMeetsRequirements) {
+      setError(newPasswordStrengthMessage)
+      return
+    }
+    if (!newPasswordMatches) {
+      setError("Las contraseñas no coinciden.")
+      return
+    }
     setError("")
     setNotice("")
 
@@ -777,6 +1413,29 @@ export default function ClientPortal({
                 </button>
               </span>
             </label>
+            {authMode === "register" && password.length > 0 && (
+              <div
+                className="password-strength"
+                aria-live="polite"
+                data-strength={passwordStrength}
+              >
+                <span>
+                  {passwordStrength <= 2
+                    ? "Contraseña débil"
+                    : passwordStrength === 3
+                      ? "Contraseña regular"
+                      : "Contraseña segura"}
+                </span>
+                <i>
+                  {Array.from({ length: 5 }, (_, index) => (
+                    <b
+                      key={index}
+                      className={index < passwordStrength ? "active" : ""}
+                    />
+                  ))}
+                </i>
+              </div>
+            )}
             {authMode === "register" && (
               <label>
                 Confirmar contraseña
@@ -811,10 +1470,40 @@ export default function ClientPortal({
                     </svg>
                   </button>
                 </span>
+                {passwordConfirmation.length > 0 && (
+                  <small
+                    className={
+                      passwordConfirmationMatches
+                        ? "password-match is-valid"
+                        : "password-match is-invalid"
+                    }
+                  >
+                    {passwordConfirmationMatches
+                      ? "Las contraseñas coinciden"
+                      : "Las contraseñas no coinciden"}
+                  </small>
+                )}
               </label>
             )}
-            {error && <p className="form-status error">{error}</p>}
-            <button className="button" type="submit" disabled={loginBusy}>
+            {error && (
+              <p className="form-status error" role="alert" aria-live="polite">
+                {error}
+              </p>
+            )}
+            {authMode === "login" && (
+              <a className="auth-recovery-link" href="mailto:hola@digitalpyme.pe?subject=Recuperación%20de%20contraseña">
+                ¿Olvidaste tu contraseña?
+              </a>
+            )}
+            <button
+              className="button"
+              type="submit"
+              disabled={
+                loginBusy ||
+                (authMode === "register" &&
+                  (!passwordConfirmationMatches || passwordStrength < 4))
+              }
+            >
               {loginBusy
                 ? authMode === "login"
                   ? "Ingresando..."
@@ -868,46 +1557,99 @@ export default function ClientPortal({
             <span className="kicker">Cambio obligatorio</span>
             <h2>Crea tu contraseña</h2>
             <p>
-              Usa al menos 12 caracteres. Después del cambio, vuelve a ingresar
-              con tu nueva contraseña.
+              Usa al menos 12 caracteres y cumple 4 de los 5 requisitos que
+              aparecen debajo. Después del cambio, vuelve a ingresar con tu
+              nueva contraseña.
             </p>
+            <button
+              type="button"
+              className="password-all-toggle"
+              aria-pressed={showChangePasswords}
+              onClick={() =>
+                setShowChangePasswords((visible) => !visible)
+              }
+            >
+              {showChangePasswords
+                ? "Ocultar contraseñas"
+                : "Mostrar contraseñas"}
+            </button>
             <label>
               Contraseña temporal
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-              />
+              <span className="password-field">
+                <input
+                  type={showChangePasswords ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                />
+              </span>
             </label>
             <label>
               Nueva contraseña
-              <input
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                required
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-              />
+              <span className="password-field">
+                <input
+                  type={showChangePasswords ? "text" : "password"}
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                />
+              </span>
             </label>
+            {newPassword.length > 0 && (
+              <div
+                className="password-strength"
+                aria-live="polite"
+                data-strength={newPasswordStrength}
+              >
+                <span>{newPasswordStrengthMessage}</span>
+                <i>
+                  {Array.from({ length: 5 }, (_, index) => (
+                    <b
+                      key={index}
+                      className={index < newPasswordStrength ? "active" : ""}
+                    />
+                  ))}
+                </i>
+              </div>
+            )}
             <label>
               Confirmar nueva contraseña
-              <input
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                required
-                value={newPasswordConfirmation}
-                onChange={(event) =>
-                  setNewPasswordConfirmation(event.target.value)
-                }
-              />
+              <span className="password-field">
+                <input
+                  type={showChangePasswords ? "text" : "password"}
+                  autoComplete="new-password"
+                  minLength={12}
+                  required
+                  value={newPasswordConfirmation}
+                  onChange={(event) =>
+                    setNewPasswordConfirmation(event.target.value)
+                  }
+                />
+              </span>
+              {newPasswordConfirmation.length > 0 && (
+                <small
+                  className={
+                    newPasswordMatches
+                      ? "password-match is-valid"
+                      : "password-match is-invalid"
+                  }
+                >
+                  {newPasswordMatches
+                    ? "Las contraseñas coinciden"
+                    : "Las contraseñas no coinciden"}
+                </small>
+              )}
             </label>
             {error && <p className="form-status error">{error}</p>}
             {notice && <p className="form-status success">{notice}</p>}
-            <button className="button" type="submit">
+            <button
+              className="button"
+              type="submit"
+              disabled={!newPasswordMeetsRequirements || !newPasswordMatches}
+            >
               Actualizar y continuar
             </button>
             <button
@@ -934,6 +1676,10 @@ export default function ClientPortal({
       payment.milestone_id === null &&
       ["pendiente", "comprobante_enviado", "pagado"].includes(payment.status),
   )
+  const hasPaidFullPayment = payments.some(
+    (payment) =>
+      payment.milestone_id === null && payment.status === "pagado",
+  )
   const hasActiveMilestonePayment = payments.some(
     (payment) =>
       payment.milestone_id !== null &&
@@ -942,6 +1688,17 @@ export default function ClientPortal({
   const paidAmount = payments
     .filter((payment) => payment.status === "pagado")
     .reduce((sum, payment) => sum + Number(payment.amount), 0)
+  const verifiedPaidAmount = Number(paymentOptions?.totals?.paid ?? paidAmount)
+  const pendingVerificationAmount = Number(
+    paymentOptions?.totals?.to_verify ??
+      payments
+        .filter((payment) => payment.status === "comprobante_enviado")
+        .reduce((sum, payment) => sum + Number(payment.amount), 0),
+  )
+  const fullPaymentUnderReview =
+    quoteAmount > 0 &&
+    pendingVerificationAmount >= quoteAmount &&
+    verifiedPaidAmount < quoteAmount
   const approvedMilestones =
     activeProject?.milestones.filter(
       (milestone) => milestone.estado === "aprobado",
@@ -954,7 +1711,26 @@ export default function ClientPortal({
     activeProject?.milestones.filter(
       (milestone) => milestone.estado === "pendiente",
     ).length ?? 0
-  const remainingBalance = Math.max(quoteAmount - paidAmount, 0)
+  const pendingPaymentsCount = payments.filter((payment) =>
+    ["pendiente", "comprobante_enviado"].includes(payment.status),
+  ).length
+  const pendingQuotesCount = quotes.filter(
+    (quote) => quote.estado === "enviada",
+  ).length
+  const pendingClientActions =
+    milestonesPendingReview +
+    pendingPaymentsCount +
+    (activeProject?.estado === "revision" ? 1 : 0) +
+    (activeProject?.service_requests ?? []).filter(
+      (request) => ["pendiente", "en_revision"].includes(request.status),
+    ).length
+  const totalPendingClientActions =
+    pendingClientActions + pendingQuotesCount
+  const pendingProjectActions = Math.max(
+    pendingClientActions - pendingPaymentsCount,
+    0,
+  )
+  const remainingBalance = Math.max(quoteAmount - verifiedPaidAmount, 0)
   const milestoneBars = [
     { label: "Aprobados", count: approvedMilestones },
     { label: "En revisión", count: milestonesPendingReview },
@@ -964,15 +1740,140 @@ export default function ClientPortal({
     ...milestoneBars.map((item) => item.count),
     1,
   )
-  const stages = ["Diagnóstico", "Propuesta", "Desarrollo", "Entrega"]
+  const stages = [
+    "Pedido recibido",
+    "Preparando servicio",
+    "Entrega para revisar",
+    "Servicio entregado",
+  ]
   const stageIndex =
     activeProject?.estado === "completado"
       ? 3
       : activeProject?.estado === "revision"
         ? 2
         : activeProject?.estado === "en_progreso"
-          ? 2
+          ? 1
           : 0
+  const projectStatusLabels: Record<string, string> = {
+    planificacion: "Pedido recibido",
+    en_progreso: "Preparando servicio",
+    revision: "Entrega lista para revisar",
+    completado: "Servicio entregado",
+    pausado: "En pausa",
+  }
+  const projectActivity: PortalActivityItem[] = activeProject
+    ? [
+        {
+          id: `project-${activeProject.id}`,
+          title: "Proyecto iniciado",
+          detail: projectStatusLabels[activeProject.estado] ?? activeProject.estado,
+          date: activeProject.fecha_inicio,
+          status: activeProject.estado,
+        },
+        ...activeProject.milestones.map((milestone) => ({
+          id: `milestone-${milestone.id}`,
+          title: milestone.titulo,
+          detail:
+            milestone.estado === "aprobado"
+              ? "Hito aprobado"
+              : milestone.estado === "pendiente_aprobacion"
+                ? "Esperando tu revisión"
+                : "Hito pendiente",
+          date: milestone.approved_at,
+          status: milestone.estado,
+        })),
+        ...(activeProject.service_requests ?? []).map((request) => ({
+          id: `request-${request.id}`,
+          title: "Solicitud de servicio",
+          detail: request.reason,
+          date: request.updated_at || request.created_at,
+          status: request.status.replace(/_/g, " "),
+        })),
+        ...payments.map((payment) => ({
+          id: `payment-${payment.id}`,
+          title:
+            payment.milestone?.titulo ??
+            (payment.milestone_id ? "Pago por hito" : "Pago del proyecto"),
+          detail: `Pago ${payment.status.replace(/_/g, " ")}`,
+          date: payment.paid_at ?? payment.created_at,
+          status: payment.status,
+        })),
+        ...(activeProject.documents ?? []).map((document) => ({
+          id: `file-${document.id}`,
+          title: document.original_name,
+          detail:
+            document.tipo === "comprobante"
+              ? "Comprobante agregado"
+              : "Documento disponible",
+          date: document.created_at,
+        })),
+        ...(activeProject.entrega_enviada_at
+          ? [{
+              id: `delivery-${activeProject.id}`,
+              title: "Entrega lista para revisar",
+              detail: activeProject.resumen_entrega ?? "El equipo compartió una entrega.",
+              date: activeProject.entrega_enviada_at,
+              status: "revision",
+            }]
+          : []),
+        ...(activeProject.entregado_at
+          ? [{
+              id: `delivered-${activeProject.id}`,
+              title: "Servicio entregado",
+              detail: "El proyecto fue marcado como entregado.",
+              date: activeProject.entregado_at,
+              status: "completado",
+            }]
+          : []),
+      ]
+        .filter((item) => item.date && !Number.isNaN(new Date(item.date).getTime()))
+        .sort(
+          (left, right) =>
+            new Date(right.date!).getTime() - new Date(left.date!).getTime(),
+        )
+    : []
+  const portalNotifications = [
+    ...quotes
+      .filter((quote) => quote.estado === "enviada")
+      .map((quote) => ({
+        id: `quote-${quote.id}`,
+        title: `Cotización pendiente: ${quote.servicio}`,
+        detail: "Revisa la propuesta y responde desde Cotizaciones.",
+        tab: "cotizaciones" as const,
+      })),
+    ...(activeProject?.estado === "revision"
+      ? [{
+          id: "delivery-review",
+          title: "Tu entrega espera revisión",
+          detail: "Aprueba la entrega o envía comentarios al equipo.",
+          tab: "proyecto" as const,
+        }]
+      : []),
+    ...(milestonesPendingReview > 0
+      ? [{
+          id: "milestones-review",
+          title: `${milestonesPendingReview} hito${milestonesPendingReview === 1 ? "" : "s"} por revisar`,
+          detail: "Confirma los hitos para que el proyecto continúe.",
+          tab: "proyecto" as const,
+        }]
+      : []),
+    ...(pendingPaymentsCount > 0
+      ? [{
+          id: "payments-pending",
+          title: `${pendingPaymentsCount} pago${pendingPaymentsCount === 1 ? "" : "s"} pendiente${pendingPaymentsCount === 1 ? "" : "s"}`,
+          detail: "Consulta el estado o adjunta el comprobante solicitado.",
+          tab: "pagos" as const,
+        }]
+      : []),
+    ...((activeProject?.service_requests ?? [])
+      .filter((request) => ["pendiente", "en_revision"].includes(request.status))
+      .map((request) => ({
+        id: `service-request-${request.id}`,
+        title: "Solicitud en seguimiento",
+        detail: request.type.replace(/_/g, " "),
+        tab: "proyecto" as const,
+      }))),
+  ]
 
   const renderFileList = (fileList: ProjectFile[]) =>
     fileList.length === 0 ? (
@@ -1004,13 +1905,14 @@ export default function ClientPortal({
     )
 
   return (
-    <div className="portal-shell">
+    <div className="portal-shell client-portal-shell">
       <aside className="portal-sidebar">
         <Brand light />
         <nav>
           <span className="portal-nav-label">TU ESPACIO</span>
           {([
             ["resumen", "Resumen", "grid"],
+            ["cotizaciones", "Cotizaciones", "file"],
             ["proyecto", "Mi proyecto", "spark"],
             ["pagos", "Pagos", "money"],
             ["archivos", "Archivos", "file"],
@@ -1020,10 +1922,31 @@ export default function ClientPortal({
               key={key}
               type="button"
               className={tab === key ? "active" : ""}
-              onClick={() => setTab(key)}
+              aria-current={tab === key ? "page" : undefined}
+              onClick={() => selectTab(key)}
             >
               <Icon name={icon} size={17} />
               {label}
+              {(key === "proyecto" && pendingProjectActions > 0) ||
+              (key === "pagos" && pendingPaymentsCount > 0) ||
+              (key === "cotizaciones" && pendingQuotesCount > 0) ? (
+                <span
+                  className="portal-nav-badge"
+                  aria-label={
+                    key === "proyecto"
+                      ? `${pendingProjectActions} acciones pendientes`
+                      : key === "pagos"
+                        ? `${pendingPaymentsCount} pagos pendientes`
+                        : `${pendingQuotesCount} cotizaciones por revisar`
+                  }
+                >
+                  {key === "proyecto"
+                    ? pendingProjectActions
+                    : key === "pagos"
+                      ? pendingPaymentsCount
+                      : pendingQuotesCount}
+                </span>
+              ) : null}
             </button>
           ))}
           <span className="portal-nav-label portal-nav-label-secondary">
@@ -1035,6 +1958,7 @@ export default function ClientPortal({
                 key={key}
                 type="button"
                 className={tab === key ? "active" : ""}
+                aria-current={tab === key ? "page" : undefined}
                 onClick={() => setTab(key)}
               >
                 <Icon name={icon} size={17} />
@@ -1069,7 +1993,7 @@ export default function ClientPortal({
           >
             <Brand />
           </button>
-          <div>
+          <div className="payment-row__actions">
             <button
               type="button"
               aria-label="Ir a mi cuenta"
@@ -1084,44 +2008,79 @@ export default function ClientPortal({
           <div className="portal-heading">
             <div>
               <span>Bienvenido, {session.usuario.name}</span>
-              <h1>
+              <h1 ref={portalHeadingRef} tabIndex={-1}>
                 {tab === "resumen"
                   ? "Resumen de tu proyecto"
-                  : tab === "proyecto"
-                    ? "Mi proyecto"
-                    : tab === "pagos"
-                      ? "Pagos"
-                      : tab === "archivos"
-                        ? "Archivos y comprobantes"
-                        : tab === "pedidos"
-                          ? "Mis pedidos"
-                          : "Mi cuenta"}
+                  : tab === "cotizaciones"
+                    ? "Mis cotizaciones"
+                    : tab === "proyecto"
+                      ? "Mi proyecto"
+                      : tab === "pagos"
+                        ? "Pagos"
+                        : tab === "archivos"
+                          ? "Archivos y comprobantes"
+                          : tab === "pedidos"
+                            ? "Mis pedidos"
+                            : "Mi cuenta"}
               </h1>
             </div>
-            {projects.length > 0 && (
-              <select
-                aria-label="Seleccionar proyecto"
-                value={selectedProjectId ?? ""}
-                onChange={(event) =>
-                  setSelectedProjectId(Number(event.target.value))
-                }
-              >
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.nombre}
-                  </option>
-                ))}
-              </select>
-            )}
+            <div className="portal-heading-actions">
+              {projects.length > 0 && (
+                <select
+                  aria-label="Seleccionar proyecto"
+                  value={selectedProjectId ?? ""}
+                  onChange={(event) =>
+                    setSelectedProjectId(Number(event.target.value))
+                  }
+                >
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.nombre}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {session && (
+                <button
+                  className="portal-refresh-button"
+                  type="button"
+                  onClick={() => void refreshPortal()}
+                  disabled={refreshBusy}
+                  aria-label="Actualizar información del portal"
+                >
+                  <Icon name="refresh" size={16} />
+                  <span>{refreshBusy ? "Actualizando..." : "Actualizar"}</span>
+                </button>
+              )}
+              {lastUpdatedAt && (
+                <small className="portal-last-updated">
+                  Actualizado {formatPortalDate(lastUpdatedAt.toISOString())}
+                </small>
+              )}
+            </div>
           </div>
 
-          {error && <p className="form-status error">{error}</p>}
-          {notice && <p className="form-status success">{notice}</p>}
-          {loading && <p>Cargando tu información...</p>}
+          {error && (
+            <p className="form-status error" role="alert" aria-live="polite">
+              {error}
+              <button type="button" onClick={() => void refreshPortal()}>
+                Reintentar
+              </button>
+            </p>
+          )}
+          {notice && (
+            <p className="form-status success" role="status" aria-live="polite">
+              {notice}
+            </p>
+          )}
+          {tab !== "cotizaciones" && (loading || projectLoading) && (
+            <PortalSkeleton rows={4} />
+          )}
           {!loading &&
             projects.length === 0 &&
             !error &&
             tab !== "pedidos" &&
+            tab !== "cotizaciones" &&
             tab !== "resumen" && (
               <div className="portal-panel">
                 <h2>Aún no tienes proyectos activos</h2>
@@ -1133,11 +2092,209 @@ export default function ClientPortal({
             )}
           {tab === "pedidos" && <ClientStoreOrders token={session.token} />}
 
-          {tab === "resumen" && (
+          {tab === "cotizaciones" && (
+            <section
+              className="portal-panel client-quotes-panel"
+              aria-labelledby="client-quotes-title"
+            >
+              <div className="panel-head">
+                <div>
+                  <h2 id="client-quotes-title">Mis cotizaciones</h2>
+                  <p>
+                    Revisa las propuestas enviadas y confirma tu decisión.
+                  </p>
+                </div>
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={() => void refreshClientQuotes()}
+                  disabled={quotesLoading}
+                >
+                  {quotesLoading ? "Actualizando..." : "Actualizar"}
+                </button>
+              </div>
+              {quotesError && (
+                <p className="form-status error" role="alert">
+                  {quotesError}
+                  <button
+                    type="button"
+                    onClick={() => void refreshClientQuotes()}
+                    disabled={quotesLoading}
+                  >
+                    Reintentar
+                  </button>
+                </p>
+              )}
+              {quotesLoading ? (
+                <PortalSkeleton rows={2} />
+              ) : !quotesError && quotes.length === 0 ? (
+                <div className="client-quotes-empty">
+                  <span>
+                    <Icon name="file" size={19} />
+                  </span>
+                  <h3>Aún no tienes cotizaciones</h3>
+                  <p>
+                    Cuando DigitalPyme envíe una propuesta, aparecerá aquí.
+                    También revisa el correo asociado a tu cuenta.
+                  </p>
+                </div>
+              ) : (
+                <div className="client-quotes-list">
+                  {quotes.map((quote) => {
+                    const amount = Number(quote.monto)
+                    const statusLabel =
+                      quote.estado === "enviada"
+                        ? "Pendiente de respuesta"
+                        : quote.estado === "aceptada"
+                          ? "Aceptada"
+                          : "Rechazada"
+
+                    return (
+                      <article
+                        className="client-quote-card"
+                        key={quote.id}
+                        aria-labelledby={`client-quote-${quote.id}-title`}
+                      >
+                        <div className="client-quote-heading">
+                          <div>
+                            <span
+                              className={`client-quote-status is-${quote.estado}`}
+                            >
+                              {statusLabel}
+                            </span>
+                            <h3 id={`client-quote-${quote.id}-title`}>
+                              {quote.servicio}
+                            </h3>
+                          </div>
+                          <strong>
+                            {Number.isFinite(amount)
+                              ? `S/ ${formatCurrency(amount)}`
+                              : `S/ ${quote.monto}`}
+                          </strong>
+                        </div>
+                        <p className="client-quote-description">
+                          {quote.descripcion || "La propuesta no incluye detalles adicionales."}
+                        </p>
+                        <div className="client-quote-meta">
+                          <span>
+                            Creada: {formatPortalDate(quote.created_at)}
+                          </span>
+                          {quote.responded_at && (
+                            <span>
+                              Respondida:{" "}
+                              {formatPortalDate(quote.responded_at)}
+                            </span>
+                          )}
+                        </div>
+                        {quote.estado === "enviada" ? (
+                          <>
+                            <p className="client-quote-email-note">
+                              Revisa el correo asociado para ver la propuesta
+                              completa. Si no la encuentras, contacta a
+                              DigitalPyme antes de responder.
+                            </p>
+                            <div className="portal-actions client-quote-actions">
+                              <button
+                                className="button"
+                                type="button"
+                                disabled={
+                                  quoteActionId !== null || quotesError !== ""
+                                }
+                                onClick={() =>
+                                  void respondToQuote(quote.id, "aceptada")
+                                }
+                              >
+                                {quoteActionId === quote.id
+                                  ? "Procesando..."
+                                  : "Aceptar cotización"}
+                              </button>
+                              <button
+                                className="button button-secondary"
+                                type="button"
+                                disabled={
+                                  quoteActionId !== null || quotesError !== ""
+                                }
+                                onClick={() =>
+                                  void respondToQuote(quote.id, "rechazada")
+                                }
+                              >
+                                {quoteActionId === quote.id
+                                  ? "Procesando..."
+                                  : "Rechazar"}
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="client-quote-response-note">
+                            {quote.estado === "aceptada"
+                              ? "Aceptaste esta propuesta."
+                              : "Rechazaste esta propuesta."}
+                          </p>
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {tab === "resumen" && !loading && !projectLoading && (
             <section
               className="client-dashboard"
               aria-label="Resumen del cliente"
             >
+              {(activeProject || pendingQuotesCount > 0) && (
+                <section
+                  className="portal-notifications portal-panel"
+                  aria-labelledby="portal-notifications-title"
+                >
+                  <div className="panel-head">
+                    <div>
+                      <h2 id="portal-notifications-title">
+                        Notificaciones
+                      </h2>
+                      <p>
+                        {totalPendingClientActions > 0
+                          ? `${totalPendingClientActions} acción${totalPendingClientActions === 1 ? "" : "es"} requiere atención.`
+                          : "Todo al día. No tienes acciones pendientes."}
+                      </p>
+                    </div>
+                    {totalPendingClientActions > 0 && (
+                      <span className="portal-notification-count">
+                        {totalPendingClientActions}
+                      </span>
+                    )}
+                  </div>
+                  {portalNotifications.length > 0 ? (
+                    <div className="portal-notification-list">
+                      {portalNotifications.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectTab(item.tab)}
+                        >
+                          <span className="portal-notification-icon">
+                            <Icon
+                              name={item.tab === "pagos" ? "money" : "file"}
+                              size={16}
+                            />
+                          </span>
+                          <span>
+                            <b>{item.title}</b>
+                            <small>{item.detail}</small>
+                          </span>
+                          <Icon name="chevron" size={16} />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="portal-notification-empty">
+                      Te avisaremos aquí cuando haya algo que revisar.
+                    </p>
+                  )}
+                </section>
+              )}
               {activeProject ? (
                 <>
                   <div className="client-dashboard-metrics">
@@ -1145,13 +2302,15 @@ export default function ClientPortal({
                       <span>Presupuesto aprobado</span>
                       <strong>S/ {formatCurrency(quoteAmount)}</strong>
                       <small>
-                        {activeProject.cotizacion?.servicio ??
-                          activeProject.nombre}
+                        {formatClientProjectName(
+                          activeProject.cotizacion?.servicio ??
+                            activeProject.nombre,
+                        )}
                       </small>
                     </article>
                     <article className="client-metric-card">
                       <span>Total pagado</span>
-                      <strong>S/ {formatCurrency(paidAmount)}</strong>
+                      <strong>S/ {formatCurrency(verifiedPaidAmount)}</strong>
                       <small>Pagos verificados</small>
                     </article>
                     <article className="client-metric-card">
@@ -1308,7 +2467,7 @@ export default function ClientPortal({
                           <Icon name="grid" size={17} />
                         </div>
                         <div className="client-project-card-heading">
-                          <h2>{activeProject.nombre}</h2>
+                          <h2>{formatClientProjectName(activeProject.nombre)}</h2>
                           <div
                             className="client-project-radial"
                             style={{
@@ -1321,7 +2480,8 @@ export default function ClientPortal({
                         </div>
                         <span className="client-project-status">
                           <i />
-                          {activeProject.estado.replace(/_/g, " ")}
+                          {projectStatusLabels[activeProject.estado] ??
+                            activeProject.estado.replace(/_/g, " ")}
                         </span>
                         <div className="client-project-progress">
                           <i style={{ width: `${activeProject.progreso}%` }} />
@@ -1415,7 +2575,10 @@ export default function ClientPortal({
                           <span>
                             <Icon name="spark" size={18} />
                           </span>
-                          <p>Aún no tienes hitos registrados.</p>
+                          <p>
+                            Tus hitos y entregables aparecerán aquí cuando inicie
+                            tu proyecto.
+                          </p>
                         </div>
                       </section>
 
@@ -1451,11 +2614,25 @@ export default function ClientPortal({
                         <div className="client-empty-project-visual">
                           <Icon name="spark" size={25} />
                         </div>
-                        <h2>Aún no tienes proyectos activos</h2>
+                        <h2>Empieza tu próximo proyecto</h2>
                         <p>
-                          Cuando aceptes una propuesta, aquí podrás revisar tus
-                          avances, pagos y archivos.
+                          Explora los servicios y sigue estos pasos para
+                          gestionar todo desde tu portal.
                         </p>
+                        <ol className="client-empty-project-steps">
+                          <li>
+                            <span>01</span>
+                            <b>Elige el servicio que necesitas</b>
+                          </li>
+                          <li>
+                            <span>02</span>
+                            <b>Revisa y acepta tu propuesta</b>
+                          </li>
+                          <li>
+                            <span>03</span>
+                            <b>Consulta avances, pagos y archivos aquí</b>
+                          </li>
+                        </ol>
                         <button type="button" onClick={onClose}>
                           Explorar servicios <Icon name="arrow" size={15} />
                         </button>
@@ -1486,20 +2663,69 @@ export default function ClientPortal({
             </section>
           )}
 
-          {activeProject && (tab === "resumen" || tab === "proyecto") && (
+          {activeProject &&
+            !projectLoading &&
+            (tab === "resumen" || tab === "proyecto") && (
+              <section
+                className="portal-panel portal-activity-timeline"
+                aria-labelledby="portal-activity-title"
+              >
+                <div className="panel-head">
+                  <div>
+                    <h2 id="portal-activity-title">Actividad reciente</h2>
+                    <p>
+                      Cambios, entregas, documentos y pagos de este proyecto.
+                    </p>
+                  </div>
+                </div>
+                {projectActivity.length === 0 ? (
+                  <p className="portal-activity-empty">
+                    Aún no hay actividad registrada. Aquí aparecerán las
+                    actualizaciones del proyecto.
+                  </p>
+                ) : (
+                  <ol>
+                    {projectActivity.slice(0, 8).map((item) => (
+                      <li key={item.id}>
+                        <span className="portal-activity-marker">
+                          <Icon name="check" size={13} />
+                        </span>
+                        <div>
+                          <b>{item.title}</b>
+                          <p>{item.detail}</p>
+                          <small>{formatPortalDate(item.date)}</small>
+                        </div>
+                        {item.status && (
+                          <span className="portal-activity-status">
+                            {item.status.replace(/_/g, " ")}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            )}
+
+          {activeProject &&
+            !projectLoading &&
+            (tab === "resumen" || tab === "proyecto") && (
             <>
               {tab === "proyecto" && (
                 <div className="project-overview">
                   <div>
                     <span>Proyecto</span>
-                    <strong>{activeProject.nombre}</strong>
+                    <strong>{formatClientProjectName(activeProject.nombre)}</strong>
                     <div className="progress-track">
                       <i style={{ width: `${activeProject.progreso}%` }} />
                     </div>
                   </div>
                   <div>
                     <span>Estado</span>
-                    <b>{activeProject.estado.replace(/_/g, " ")}</b>
+                    <b>
+                      {projectStatusLabels[activeProject.estado] ??
+                        activeProject.estado.replace(/_/g, " ")}
+                    </b>
                   </div>
                   <div>
                     <span>Progreso</span>
@@ -1517,8 +2743,10 @@ export default function ClientPortal({
                     <div>
                       <h2>Presupuesto y avances</h2>
                       <p>
-                        {activeProject.cotizacion?.servicio ??
-                          activeProject.nombre}
+                        {formatClientProjectName(
+                          activeProject.cotizacion?.servicio ??
+                            activeProject.nombre,
+                        )}
                       </p>
                     </div>
                     <strong>S/ {formatCurrency(quoteAmount)}</strong>
@@ -1526,6 +2754,45 @@ export default function ClientPortal({
                   {activeProject.cotizacion?.descripcion && (
                     <p>{activeProject.cotizacion.descripcion}</p>
                   )}
+                  {(activeProject.estado === "revision" ||
+                    activeProject.estado === "completado") &&
+                    (activeProject.resumen_entrega ||
+                      activeProject.url_entregable) && (
+                      <section
+                        className="portal-panel client-service-delivery"
+                        aria-labelledby="service-delivery-title"
+                      >
+                        <h2 id="service-delivery-title">
+                          {activeProject.estado === "completado"
+                            ? "Servicio entregado"
+                            : "Entregable listo para revisar"}
+                        </h2>
+                        {activeProject.modalidad_entrega && (
+                          <p>
+                            Modalidad:{" "}
+                            <b>
+                              {activeProject.modalidad_entrega ===
+                              "infra_cliente"
+                                ? "Implementación en tu infraestructura"
+                                : "Despliegue o soporte gestionado"}
+                            </b>
+                          </p>
+                        )}
+                        {activeProject.resumen_entrega && (
+                          <p>{activeProject.resumen_entrega}</p>
+                        )}
+                        {activeProject.url_entregable && (
+                          <a
+                            className="button"
+                            href={activeProject.url_entregable}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Abrir entregable
+                          </a>
+                        )}
+                      </section>
+                    )}
                   {activeProject.estado === "revision" && (
                     <section
                       className="portal-panel client-delivery-review"
@@ -1570,6 +2837,126 @@ export default function ClientPortal({
                       </div>
                     </section>
                   )}
+                  <section
+                    className="portal-panel client-service-requests"
+                    aria-labelledby="service-requests-title"
+                  >
+                    <h2 id="service-requests-title">
+                      Cambios, incidencias o cancelación
+                    </h2>
+                    <p>
+                      Describe tu solicitud. Se revisará según el alcance y las
+                      condiciones de la propuesta; enviarla no confirma un
+                      reembolso ni un cambio de alcance.
+                    </p>
+                    <form
+                      className="auth-form"
+                      onSubmit={(event) => void submitServiceRequest(event)}
+                    >
+                      <label>
+                        Tipo de solicitud
+                        <select
+                          value={serviceRequestType}
+                          disabled={serviceRequestBusy}
+                          onChange={(event) =>
+                            setServiceRequestType(
+                              event.target.value as ProjectServiceRequest["type"],
+                            )
+                          }
+                        >
+                          <option value="ajuste">Ajuste o corrección</option>
+                          <option value="incidencia">Incidencia</option>
+                          <option value="cancelacion">Cancelación</option>
+                          <option value="reembolso">Reembolso</option>
+                          <option value="reprogramacion">Reprogramación</option>
+                        </select>
+                      </label>
+                      <label>
+                        Motivo y detalle
+                        <textarea
+                          required
+                          minLength={10}
+                          maxLength={4000}
+                          value={serviceRequestReason}
+                          disabled={serviceRequestBusy}
+                          onChange={(event) =>
+                            setServiceRequestReason(event.target.value)
+                          }
+                        />
+                      </label>
+                      {serviceRequestError && (
+                        <p className="form-status error" role="alert">
+                          {serviceRequestError}
+                        </p>
+                      )}
+                      {serviceRequestNotice && (
+                        <p className="form-status success" role="status">
+                          {serviceRequestNotice}
+                        </p>
+                      )}
+                      <button
+                        className="button"
+                        type="submit"
+                        disabled={
+                          serviceRequestBusy ||
+                          serviceRequestReason.trim().length < 10
+                        }
+                      >
+                        {serviceRequestBusy
+                          ? "Enviando..."
+                          : "Enviar solicitud"}
+                      </button>
+                    </form>
+                    <div className="client-service-request-list">
+                      <h3>Seguimiento de solicitudes</h3>
+                      {(activeProject.service_requests ?? []).length === 0 ? (
+                        <p>Aún no has enviado solicitudes para este proyecto.</p>
+                      ) : (
+                        activeProject.service_requests?.map((serviceRequest) => (
+                          <article key={serviceRequest.id}>
+                            <strong>
+                              #{serviceRequest.id} ·{" "}
+                              {{
+                                ajuste: "Ajuste o corrección",
+                                incidencia: "Incidencia",
+                                cancelacion: "Cancelación",
+                                reembolso: "Reembolso",
+                                reprogramacion: "Reprogramación",
+                              }[serviceRequest.type]}
+                            </strong>
+                            <p>
+                              Estado:{" "}
+                              {{
+                                pendiente: "Recibida",
+                                en_revision: "En revisión",
+                                resuelta: "Resuelta",
+                                cerrada: "Cerrada",
+                              }[serviceRequest.status]}
+                            </p>
+                            <p>{serviceRequest.reason}</p>
+                            {serviceRequest.response_message && (
+                              <p>
+                                <b>Respuesta de DigitalPyme:</b>{" "}
+                                {serviceRequest.response_message}
+                              </p>
+                            )}
+                            {serviceRequest.resolution_amount !== null &&
+                              serviceRequest.resolution_currency && (
+                                <p>
+                                  Monto registrado:{" "}
+                                  {serviceRequest.resolution_currency === "PEN"
+                                    ? "S/ PEN"
+                                    : "$ USD"}{" "}
+                                  {formatCurrency(
+                                    Number(serviceRequest.resolution_amount),
+                                  )}
+                                </p>
+                              )}
+                          </article>
+                        ))
+                      )}
+                    </div>
+                  </section>
                   <div className="timeline">
                     {stages.map((stage, index) => (
                       <div
@@ -1660,32 +3047,14 @@ export default function ClientPortal({
                   <span>Pagado</span>
                   <strong>
                     S/{" "}
-                    {formatCurrency(
-                      payments
-                        .filter((payment) => payment.status === "pagado")
-                        .reduce(
-                          (sum, payment) => sum + Number(payment.amount),
-                          0,
-                        ),
-                    )}
+                    {formatCurrency(verifiedPaidAmount)}
                   </strong>
                 </div>
                 <div>
                   <span>Por verificar</span>
                   <strong>
                     S/{" "}
-                    {formatCurrency(
-                      payments
-                        .filter(
-                          (payment) =>
-                            payment.status === "pendiente" ||
-                            payment.status === "comprobante_enviado",
-                        )
-                        .reduce(
-                          (sum, payment) => sum + Number(payment.amount),
-                          0,
-                        ),
-                    )}
+                    {formatCurrency(pendingVerificationAmount)}
                   </strong>
                 </div>
               </div>
@@ -1703,38 +3072,50 @@ export default function ClientPortal({
                   </span>
                   <p>
                     <b>Proyecto completo</b>
-                    {activeProject.cotizacion?.servicio ?? activeProject.nombre}
+                    {formatClientProjectName(
+                      activeProject.cotizacion?.servicio ?? activeProject.nombre,
+                    )}
                   </p>
                   <strong>S/ {formatCurrency(quoteAmount)}</strong>
                   <i
                     className={
-                      payments.some(
-                        (payment) =>
-                          payment.milestone_id === null &&
-                          payment.status === "pagado",
-                      )
+                      hasPaidFullPayment || fullPaymentUnderReview
                         ? "pagado"
                         : "próximo"
                     }
                   >
-                    {payments.some(
-                      (payment) =>
-                        payment.milestone_id === null &&
-                        payment.status === "pagado",
-                    )
-                      ? "pagado"
-                      : "disponible"}
+                    {hasPaidFullPayment
+                      ? "Aprobado"
+                      : fullPaymentUnderReview
+                        ? "Pago en verificación"
+                        : hasActiveFullPayment
+                          ? "Pago pendiente"
+                          : "Disponible"}
                   </i>
-                  <div>
+                  <div className="payment-row__actions">
                     <button
                       className="button"
                       type="button"
                       disabled={
-                        hasActiveFullPayment || hasActiveMilestonePayment
+                        hasActiveFullPayment ||
+                        hasActiveMilestonePayment ||
+                        fullPaymentUnderReview
                       }
-                      onClick={() => void createTransfer()}
+                      onClick={() =>
+                        openTransferModal(
+                          formatClientProjectName(
+                            activeProject.cotizacion?.servicio ??
+                              activeProject.nombre,
+                          ),
+                          quoteAmount,
+                        )
+                      }
                     >
-                      Transferencia
+                      {fullPaymentUnderReview
+                        ? "Pago en verificación"
+                        : hasPaidFullPayment
+                          ? "Pago aprobado"
+                          : "Transferencia"}
                     </button>
                     <button
                       className="button button-secondary"
@@ -1744,8 +3125,10 @@ export default function ClientPortal({
                       }
                       onClick={() =>
                         openCheckoutDemo(
-                          activeProject.cotizacion?.servicio ??
-                            activeProject.nombre,
+                          formatClientProjectName(
+                            activeProject.cotizacion?.servicio ??
+                              activeProject.nombre,
+                          ),
                           quoteAmount,
                         )
                       }
@@ -1795,7 +3178,13 @@ export default function ClientPortal({
                             className="button"
                             type="button"
                             disabled={isActive}
-                            onClick={() => void createTransfer(milestone.id)}
+                            onClick={() =>
+                              openTransferModal(
+                                milestone.titulo,
+                                Number(milestone.monto),
+                                milestone.id,
+                              )
+                            }
                           >
                             Transferencia
                           </button>
@@ -1817,42 +3206,6 @@ export default function ClientPortal({
                     )
                   })}
 
-                <p>
-                  La pasarela de tarjeta, PayPal y Yape está en modo de
-                  demostración. No se procesan cobros ni se registran pagos
-                  simulados.
-                </p>
-                {paymentOptions?.bank_transfer &&
-                  (paymentOptions.bank_transfer.bank ||
-                    paymentOptions.bank_transfer.account ||
-                    paymentOptions.bank_transfer.cci) && (
-                    <dl>
-                      {paymentOptions.bank_transfer.bank && (
-                        <div>
-                          <dt>Banco</dt>
-                          <dd>{paymentOptions.bank_transfer.bank}</dd>
-                        </div>
-                      )}
-                      {paymentOptions.bank_transfer.holder && (
-                        <div>
-                          <dt>Titular</dt>
-                          <dd>{paymentOptions.bank_transfer.holder}</dd>
-                        </div>
-                      )}
-                      {paymentOptions.bank_transfer.account && (
-                        <div>
-                          <dt>Cuenta</dt>
-                          <dd>{paymentOptions.bank_transfer.account}</dd>
-                        </div>
-                      )}
-                      {paymentOptions.bank_transfer.cci && (
-                        <div>
-                          <dt>CCI</dt>
-                          <dd>{paymentOptions.bank_transfer.cci}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  )}
               </div>
 
               <div className="portal-panel">
@@ -1866,7 +3219,10 @@ export default function ClientPortal({
                   <p>Aún no hay pagos registrados para este proyecto.</p>
                 )}
                 {payments.map((payment) => (
-                  <div className="payment-row" key={payment.id}>
+                  <div
+                    className="payment-row client-payment-history-row"
+                    key={payment.id}
+                  >
                     <span>
                       <Icon
                         name={payment.status === "pagado" ? "check" : "money"}
@@ -1886,20 +3242,31 @@ export default function ClientPortal({
                           ? "Yape/Plin"
                           : "Transferencia bancaria"}{" "}
                       ·{" "}
-                      {new Date(payment.created_at).toLocaleDateString("es-PE")}
+                      {formatPortalDate(payment.created_at)}
+                      {payment.operation_number
+                        ? ` · Operación ${payment.operation_number}`
+                        : ""}
                     </p>
                     <strong>S/ {formatCurrency(Number(payment.amount))}</strong>
                     <i
                       className={
                         payment.status === "pagado"
-                          ? "pagado"
+                          ? "pagado payment-status-badge"
                           : payment.status === "fallido" ||
                               payment.status === "rechazado"
-                            ? "pendiente"
-                            : "próximo"
+                            ? "pendiente payment-status-badge"
+                            : "próximo payment-status-badge"
                       }
                     >
-                      {payment.status.replace(/_/g, " ")}
+                      {payment.status === "pagado"
+                        ? "Aprobado"
+                        : payment.status === "rechazado"
+                          ? "Rechazado"
+                          : payment.status === "comprobante_enviado"
+                            ? "Pendiente"
+                            : payment.status === "pendiente"
+                              ? "Pendiente de comprobante"
+                              : "Fallido"}
                     </i>
                     {payment.status === "pagado" && (
                       <button
@@ -1915,9 +3282,12 @@ export default function ClientPortal({
                     {payment.receipt && (
                       <button
                         type="button"
+                        disabled={downloadingId === payment.receipt.id}
                         onClick={() => void downloadFile(payment.receipt!)}
                       >
-                        Descargar comprobante
+                        {downloadingId === payment.receipt.id
+                          ? "Abriendo voucher..."
+                          : "Ver voucher"}
                       </button>
                     )}
                     {payment.method !== "card" &&
@@ -1956,48 +3326,131 @@ export default function ClientPortal({
 
           {tab === "cuenta" && (
             <div className="portal-panel">
+              <section className="portal-profile-panel" aria-labelledby="portal-profile-title">
+                <div className="panel-head">
+                  <div>
+                    <h2 id="portal-profile-title">Datos de tu cuenta</h2>
+                    <p>Información vinculada a tu acceso al portal.</p>
+                  </div>
+                </div>
+                <dl className="portal-profile-details">
+                  <div>
+                    <dt>Nombre</dt>
+                    <dd>{session.usuario.name}</dd>
+                  </div>
+                  <div>
+                    <dt>Correo</dt>
+                    <dd>{session.usuario.email}</dd>
+                  </div>
+                </dl>
+                <p className="portal-profile-note">
+                  Para cambiar tu nombre o correo, solicita la actualización al
+                  equipo de soporte.
+                </p>
+                <a
+                  className="button button-secondary"
+                  href={`mailto:hola@digitalpyme.pe?subject=${encodeURIComponent("Actualización de datos de mi cuenta")}&body=${encodeURIComponent(`Solicito actualizar los datos de mi cuenta del portal.\nCorreo actual: ${session.usuario.email}`)}`}
+                >
+                  Solicitar cambio de datos
+                </a>
+              </section>
               <div className="panel-head">
                 <div>
                   <h2>Cambiar contraseña</h2>
-                  <p>Usa una contraseña de al menos 12 caracteres.</p>
+                  <p>
+                    Usa al menos 12 caracteres y cumple 4 de los 5 requisitos
+                    que aparecen debajo.
+                  </p>
                 </div>
               </div>
               <form className="auth-form" onSubmit={updatePassword}>
+                <button
+                  type="button"
+                  className="password-all-toggle"
+                  aria-pressed={showChangePasswords}
+                  onClick={() =>
+                    setShowChangePasswords((visible) => !visible)
+                  }
+                >
+                  {showChangePasswords
+                    ? "Ocultar contraseñas"
+                    : "Mostrar contraseñas"}
+                </button>
                 <label>
                   Contraseña actual
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={currentPassword}
-                    onChange={(event) => setCurrentPassword(event.target.value)}
-                  />
+                  <span className="password-field">
+                    <input
+                      type={showChangePasswords ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      value={currentPassword}
+                      onChange={(event) => setCurrentPassword(event.target.value)}
+                    />
+                  </span>
                 </label>
                 <label>
                   Nueva contraseña
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    required
-                    value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
-                  />
+                  <span className="password-field">
+                    <input
+                      type={showChangePasswords ? "text" : "password"}
+                      autoComplete="new-password"
+                      minLength={12}
+                      required
+                      value={newPassword}
+                      onChange={(event) => setNewPassword(event.target.value)}
+                    />
+                  </span>
                 </label>
+                {newPassword.length > 0 && (
+                  <div
+                    className="password-strength"
+                    aria-live="polite"
+                    data-strength={newPasswordStrength}
+                  >
+                    <span>{newPasswordStrengthMessage}</span>
+                    <i>
+                      {Array.from({ length: 5 }, (_, index) => (
+                        <b
+                          key={index}
+                          className={index < newPasswordStrength ? "active" : ""}
+                        />
+                      ))}
+                    </i>
+                  </div>
+                )}
                 <label>
                   Confirmar nueva contraseña
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={12}
-                    required
-                    value={newPasswordConfirmation}
-                    onChange={(event) =>
-                      setNewPasswordConfirmation(event.target.value)
-                    }
-                  />
+                  <span className="password-field">
+                    <input
+                      type={showChangePasswords ? "text" : "password"}
+                      autoComplete="new-password"
+                      minLength={12}
+                      required
+                      value={newPasswordConfirmation}
+                      onChange={(event) =>
+                        setNewPasswordConfirmation(event.target.value)
+                      }
+                    />
+                  </span>
+                  {newPasswordConfirmation.length > 0 && (
+                    <small
+                      className={
+                        newPasswordMatches
+                          ? "password-match is-valid"
+                          : "password-match is-invalid"
+                      }
+                    >
+                      {newPasswordMatches
+                        ? "Las contraseñas coinciden"
+                        : "Las contraseñas no coinciden"}
+                    </small>
+                  )}
                 </label>
-                <button className="button" type="submit">
+                <button
+                  className="button"
+                  type="submit"
+                  disabled={!newPasswordMeetsRequirements || !newPasswordMatches}
+                >
                   Actualizar contraseña
                 </button>
               </form>
@@ -2007,6 +3460,7 @@ export default function ClientPortal({
         <nav className="portal-mobile-nav">
           {([
             ["resumen", "Resumen", "grid"],
+            ["cotizaciones", "Cotizaciones", "file"],
             ["proyecto", "Proyecto", "spark"],
             ["pagos", "Pagos", "money"],
             ["archivos", "Archivos", "file"],
@@ -2017,14 +3471,44 @@ export default function ClientPortal({
               key={key}
               type="button"
               className={tab === key ? "active" : ""}
-              onClick={() => setTab(key)}
+              aria-current={tab === key ? "page" : undefined}
+              onClick={() => selectTab(key)}
             >
               <Icon name={icon} size={17} />
               {label}
+              {(key === "proyecto" && pendingProjectActions > 0) ||
+              (key === "pagos" && pendingPaymentsCount > 0) ||
+              (key === "cotizaciones" && pendingQuotesCount > 0) ? (
+                <span
+                  className="portal-mobile-nav-badge"
+                  aria-label={
+                    key === "proyecto"
+                      ? `${pendingProjectActions} acciones pendientes`
+                      : key === "pagos"
+                        ? `${pendingPaymentsCount} pagos pendientes`
+                        : `${pendingQuotesCount} cotizaciones por revisar`
+                  }
+                >
+                  {key === "proyecto"
+                    ? pendingProjectActions
+                    : key === "pagos"
+                      ? pendingPaymentsCount
+                      : pendingQuotesCount}
+                </span>
+              ) : null}
             </button>
           ))}
         </nav>
       </main>
+      {transferTarget && paymentOptions && (
+        <ProjectTransferModal
+          target={transferTarget}
+          bankTransfer={paymentOptions.bank_transfer}
+          yapePlin={paymentOptions.yape_plin}
+          onSubmit={submitTransfer}
+          onClose={() => setTransferTarget(null)}
+        />
+      )}
       {checkoutDemoTarget && (
         <ProjectPaymentDemo
           target={checkoutDemoTarget}

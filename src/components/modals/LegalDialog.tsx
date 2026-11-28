@@ -72,8 +72,8 @@ export function getLegalPolicy(
       body: settings.legal.payments,
     },
     returns: {
-      title: "Reembolsos y cancelaciones",
-      body: settings.legal.returns,
+      title: "Cambios, cancelaciones y reembolsos",
+      body: `Servicios digitales\n${settings.legal.service_changes}\n\nProductos de tienda\n${settings.legal.returns}`,
     },
     revisions: {
       title: "Revisiones y entregas",

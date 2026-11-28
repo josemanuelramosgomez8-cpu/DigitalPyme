@@ -161,6 +161,15 @@ export default function AgendaScheduler() {
     <>
       <div className="scheduler">
         <div className="calendar-pane">
+          <div className="calendar-advisor">
+            <span className="calendar-advisor-mark" aria-hidden="true">
+              <Icon name="calendar" size={19} />
+            </span>
+            <div>
+              <strong>Agenda DigitalPyme</strong>
+              <span>Reserva una conversación de 30 minutos</span>
+            </div>
+          </div>
           <div className="calendar-head">
             <button
               type="button"
@@ -222,7 +231,7 @@ export default function AgendaScheduler() {
         </div>
         <div className="time-pane">
           <b>{selectedDateLabel}</b>
-          <span>Hora de Lima (GMT-5)</span>
+          <span>Hora de Lima (GMT-5) · 30 minutos</span>
           {loading && <span>Cargando horarios disponibles...</span>}
           {!loading && error && <p className="form-status error">{error}</p>}
           {!loading && !error && selectedDaySlots.length === 0 && (
@@ -253,7 +262,7 @@ export default function AgendaScheduler() {
               setBookingState("idle")
             }}
           >
-            Confirmar horario
+            Confirmar horario <Icon name="check" size={17} />
           </button>
         </div>
       </div>

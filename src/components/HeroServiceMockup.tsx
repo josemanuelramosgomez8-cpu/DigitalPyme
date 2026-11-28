@@ -1,5 +1,5 @@
 import React from "react"
-import type { CleanHeroSlide } from "../data/heroSlides"
+import type { CleanHeroSlide, PaymentSeal } from "../data/heroSlides"
 import { PAYMENT_SEALS } from "../data/heroSlides"
 
 interface HeroServiceMockupProps {
@@ -7,42 +7,38 @@ interface HeroServiceMockupProps {
   onQuote?: (service?: string, message?: string) => void
 }
 
-function PaymentBadgeIcon({ id }: { id: string }) {
-  switch (id) {
+function PaymentBadgeIcon({ seal }: { seal: PaymentSeal }) {
+  let src: string
+  let imageClassName = "h-5 w-5"
+
+  switch (seal.id) {
     case "yape":
-      return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#742284] text-white text-[10px] font-black tracking-wider shadow-sm">
-          <span>YAPE</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#00d1d5]" />
-        </span>
-      )
+      src = "/payment-methods/yape.png"
+      break
     case "plin":
-      return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#00b4d8] text-white text-[10px] font-black tracking-wider shadow-sm">
-          PLIN
-        </span>
-      )
+      src = "/payment-methods/plin.png"
+      break
+    case "bcp":
+      src = "/payment-methods/bcp.svg"
+      imageClassName = "h-5 w-8"
+      break
     case "visa":
-      return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#1a1f71] text-white text-[10px] font-extrabold tracking-wider shadow-sm">
-          VISA
-        </span>
-      )
-    case "stripe":
-      return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#635bff] text-white text-[10px] font-extrabold tracking-wider shadow-sm">
-          STRIPE
-        </span>
-      )
-    case "paypal":
-      return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#003087] text-white text-[10px] font-extrabold tracking-wider shadow-sm">
-          PAYPAL
-        </span>
-      )
+      src = "/payment-methods/visa.svg"
+      imageClassName = "h-3 w-9"
+      break
     default:
       return null
   }
+
+  return (
+    <span className="inline-flex h-7 shrink-0 items-center justify-center rounded bg-white px-1.5 shadow-sm">
+      <img
+        src={src}
+        alt={seal.name}
+        className={`object-contain ${imageClassName}`}
+      />
+    </span>
+  )
 }
 
 export default function HeroServiceMockup({
@@ -91,11 +87,11 @@ export default function HeroServiceMockup({
       {/* Clean Single-Row Payment Seals Strip */}
       <div className="mt-3.5 inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-full bg-black/40 backdrop-blur-md border border-white/15 shadow-md">
         <span className="text-[11px] font-semibold text-stone-200 uppercase tracking-wider">
-          Pasarelas:
+          Métodos de pago que utilizamos:
         </span>
         <div className="flex items-center gap-1.5">
           {PAYMENT_SEALS.map((seal) => (
-            <PaymentBadgeIcon key={seal.id} id={seal.id} />
+            <PaymentBadgeIcon key={seal.id} seal={seal} />
           ))}
         </div>
       </div>

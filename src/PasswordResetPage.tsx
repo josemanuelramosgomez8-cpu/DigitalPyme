@@ -29,6 +29,19 @@ export default function PasswordResetPage() {
 
   const [saving, setSaving] = useState(false)
 
+  const passwordStrength =
+    password.length === 0
+      ? 0
+      : [
+          password.length >= 12,
+          /[A-Z]/.test(password),
+          /[a-z]/.test(password),
+          /\d/.test(password),
+          /[^A-Za-z0-9]/.test(password),
+        ].filter(Boolean).length
+  const passwordsMatch =
+    confirmation.length > 0 && password === confirmation
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
 
@@ -101,6 +114,27 @@ export default function PasswordResetPage() {
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
+          {password.length > 0 && (
+            <div
+              className="password-strength"
+              aria-live="polite"
+              data-strength={passwordStrength}
+            >
+              <span>
+                {passwordStrength < 4
+                  ? "Usa mayúsculas, números y al menos 12 caracteres"
+                  : "Contraseña segura"}
+              </span>
+              <i>
+                {Array.from({ length: 5 }, (_, index) => (
+                  <b
+                    key={index}
+                    className={index < passwordStrength ? "active" : ""}
+                  />
+                ))}
+              </i>
+            </div>
+          )}
           <label>
             Confirmar contraseña
             <input
@@ -111,10 +145,35 @@ export default function PasswordResetPage() {
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
             />
+            {confirmation.length > 0 && (
+              <small
+                className={
+                  passwordsMatch
+                    ? "password-match is-valid"
+                    : "password-match is-invalid"
+                }
+              >
+                {passwordsMatch
+                  ? "Las contraseñas coinciden"
+                  : "Las contraseñas no coinciden"}
+              </small>
+            )}
           </label>
-          {error && <p className="form-status error">{error}</p>}
-          {notice && <p className="form-status success">{notice}</p>}
-          <button className="button" type="submit" disabled={saving}>
+          {error && (
+            <p className="form-status error" role="alert" aria-live="polite">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p className="form-status success" role="status" aria-live="polite">
+              {notice}
+            </p>
+          )}
+          <button
+            className="button"
+            type="submit"
+            disabled={saving || passwordStrength < 4 || !passwordsMatch}
+          >
             {saving ? "Actualizando..." : "Restablecer contraseña"}
           </button>
           {notice && (

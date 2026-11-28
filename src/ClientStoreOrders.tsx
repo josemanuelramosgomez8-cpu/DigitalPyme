@@ -185,7 +185,15 @@ export default function ClientStoreOrders({ token }: { token: string }) {
     }
   }
 
-  if (loading) return <p>Cargando tus pedidos...</p>
+  if (loading) {
+    return (
+      <div className="portal-skeleton" role="status" aria-label="Cargando pedidos">
+        <span />
+        <span />
+        <span />
+      </div>
+    )
+  }
 
   return (
     <div className="portal-panel client-store-orders">
@@ -205,8 +213,19 @@ export default function ClientStoreOrders({ token }: { token: string }) {
           Actualizar
         </button>
       </div>
-      {error && <p className="form-status error">{error}</p>}
-      {notice && <p className="form-status success">{notice}</p>}
+      {error && (
+        <p className="form-status error" role="alert" aria-live="polite">
+          {error}
+          <button type="button" onClick={() => void refresh()}>
+            Reintentar
+          </button>
+        </p>
+      )}
+      {notice && (
+        <p className="form-status success" role="status" aria-live="polite">
+          {notice}
+        </p>
+      )}
       {orders.length === 0 && <p>Aún no tienes pedidos de la tienda.</p>}
       {orders.map((order) => {
         const returnRequest =

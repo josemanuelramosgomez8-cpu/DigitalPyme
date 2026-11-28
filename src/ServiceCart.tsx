@@ -29,6 +29,7 @@ export default function ServiceCart({
   )
   const [search, setSearch] = useState("")
   const [category, setCategory] = useState("")
+  const [cartNotice, setCartNotice] = useState("")
 
   const {
     cartItems,
@@ -81,6 +82,33 @@ export default function ServiceCart({
 
     window.addEventListener("popstate", syncCartRoute)
     return () => window.removeEventListener("popstate", syncCartRoute)
+  }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("service_reminders") === "off") {
+      setCartNotice("Se retiró tu autorización para recibir recordatorios.")
+    }
+
+    const restored = () =>
+      setCartNotice("Tu selección de servicios se restauró correctamente.")
+    const restoreFailed = (event: Event) => {
+      const message = (event as CustomEvent<string>).detail
+      setCartNotice(message || "No se pudo restaurar la selección de servicios.")
+    }
+
+    window.addEventListener("digitalpyme:service-cart-restored", restored)
+    window.addEventListener(
+      "digitalpyme:service-cart-restore-error",
+      restoreFailed,
+    )
+    return () => {
+      window.removeEventListener("digitalpyme:service-cart-restored", restored)
+      window.removeEventListener(
+        "digitalpyme:service-cart-restore-error",
+        restoreFailed,
+      )
+    }
   }, [])
 
   useEffect(() => {
@@ -208,6 +236,11 @@ export default function ServiceCart({
       </div>
 
       <main className="store-demo-content">
+        {cartNotice && (
+          <p className="service-cart-notice" role="status">
+            {cartNotice}
+          </p>
+        )}
         <div className="store-demo-title">
           <span className="kicker">
             {cartPage ? "Tu selección" : "Soluciones digitales"}
